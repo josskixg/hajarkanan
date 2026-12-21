@@ -1,0 +1,42 @@
+# Environment, secrets & browser captures
+.env
+web/.env
+*.local
+*.har
+*-analysis.md
+.playwright-mcp/
+assets/renders/
+
+# Python
+ml/.venv/
+ml/__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+ml/.ruff_cache/
+
+# Go
+backend/bin/
+backend/*.exe
+backend/server
+
+# Web
+web/node_modules/
+web/.svelte-kit/
+web/build/
+
+# Runtime data artifacts
+data/raw/
+data/curated/
+data/duckdb/
+data/export/
+data/models/*.onnx
+data/models/*.golden.json
+data/models/active_manifest.json
+data/sqlite/
+*.db
+*.db-shm
+*.db-wal
+*.duckdb
+*.duckdb.wal
+*.parquet

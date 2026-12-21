@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  line-count:
+    name: Enforce <= 400 lines per source file
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check handwritten source file line counts
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+          import sys
+          exts = {".py", ".go", ".ts", ".js", ".svelte", ".css", ".html"}
+          skip = {".venv", "node_modules", ".svelte-kit", "build", "bin", "__pycache__", ".pytest_cache", "data", ".git"}
+          bad = []
+          for p in Path(".").rglob("*"):
+              if not p.is_file() or p.suffix not in exts:
+                  continue
+              if any(part in skip for part in p.parts):
+                  continue
+              n = sum(1 for _ in p.open("r", encoding="utf-8", errors="replace"))
+              if n > 400:
+                  bad.append((n, str(p)))
+          if bad:
+              for n, path in sorted(bad, reverse=True):
+                  print(f"FAIL {n:4d} lines: {path}")
+              sys.exit(1)
+          print("OK: all handwritten source files <= 400 lines")
+          EOF
+
+  ml:
+    name: Python ML (pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Install dependencies
+        run: uv sync --directory ml --extra dev
+      - name: Run pytest
+        run: uv run --directory ml pytest -v
+
+  backend:
+    name: Go Backend (build, vet, test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+          cache-dependency-path: backend/go.sum
+      - name: Build, vet, and test (CGO disabled portable check)
+        working-directory: backend
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          go build ./...
+          go vet ./...
+          go test -count=1 ./...
+
+  web:
+    name: SvelteKit Web (check & build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Install dependencies
+        run: pnpm --dir web install --frozen-lockfile
+      - name: Type check and build
+        run: |
+          pnpm --dir web check
+          pnpm --dir web build
