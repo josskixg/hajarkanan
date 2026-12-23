@@ -41,11 +41,11 @@ def test_no_lookahead_in_median_value() -> None:
         u_full["median_value_20d"].iloc[:25].reset_index(drop=True),
         check_names=False,
     )
-    assert u_full["in_liquid_universe"].iloc[:25].any() == False  # noqa: E712
+    assert u_full["in_liquid_universe"].iloc[:25].any() == False
     # Warmup first 19 days must be NaN / ineligible.
     assert u_full["median_value_20d"].iloc[:19].isna().all()
     # After 10+ days of 100B IDR inside 20d window, median jumps >= 1B.
-    assert u_full["in_liquid_universe"].iloc[-1] == True  # noqa: E712
+    assert u_full["in_liquid_universe"].iloc[-1] == True
 
 
 def test_suspended_days_excluded_from_universe() -> None:
@@ -53,5 +53,5 @@ def test_suspended_days_excluded_from_universe() -> None:
     vols = [1_000_000.0] * 30
     vols[25] = 0.0
     u = compute_point_in_time_universe(_make_bars(vals, vols), min_median_value_idr=1_000_000_000.0, window_days=20)
-    assert u["in_liquid_universe"].iloc[24] == True  # noqa: E712
-    assert u["in_liquid_universe"].iloc[25] == False  # noqa: E712
+    assert u["in_liquid_universe"].iloc[24] == True
+    assert u["in_liquid_universe"].iloc[25] == False

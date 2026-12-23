@@ -194,6 +194,25 @@ Aktifkan dengan mengisi `TELEGRAM_BOT_TOKEN` (dan `TELEGRAM_ADMIN_CHAT_IDS` untu
 
 ---
 
+## BSJP / BPJS, Trade Plan & GitHub Pages (`v0.1.0`)
+
+Rilis `v0.1.0` menambahkan monitor harian bebas bias FCA `+-10%`, rencana transaksi fraksi tick BEI (`Entry At`, `BEP`, `Stop Loss`, `TP1`, `TP2`, `R:R`), simulator multi-emiten modal `Rp 3.000.000/hari` (`1 lot = 100 lembar`), serta dashboard statis GitHub Pages di [`pages/`](./pages/).
+
+```bash
+# Skor model BSJP/BPJS bersih (memerlukan data curated + model ONNX lokal)
+OMP_NUM_THREADS=1 PYTHONUNBUFFERED=1 uv run --directory ml python scripts/run_bsjp_bpjs_daily.py
+
+# Bangun pages/data.json (trade plan + multi-emiten) dan pages/candles.json (1D/1H OHLCV)
+uv run --directory ml python scripts/build_pages_site.py
+```
+
+- **Chart TradingView-style**: memakai TradingView Lightweight Charts v4 (online CDN) dengan fallback Canvas TradingView-style (offline), toggle `TradingView Live` embed (`IDX:{EMITEN}`), dan tautan eksternal langsung ke TradingView.
+- **Catatan Level Harga**: `Stop Loss`, `TP1`, dan `TP2` default adalah template risiko berbasis `ATR-14` (`ASSUMED`, dihitung dari OHLCV `VERIFIED`), bukan prediksi target harga eksak dari model klasifikasi.
+- **Deploy GitHub Pages**: aktifkan **Settings -> Pages -> Source: GitHub Actions**; workflow [`.github/workflows/bsjp_bpjs_pages.yml`](./.github/workflows/bsjp_bpjs_pages.yml) akan mempublikasikan `pages/`.
+- Riwayat rilis lengkap ada di [CHANGELOG.md](./CHANGELOG.md).
+
+---
+
 ## CI & Kualitas Kode
 
 Workflow [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) menjalankan otomatis pada setiap `push`/`pull_request`:

@@ -118,8 +118,7 @@ def google_windows(since: date, until: date) -> list[tuple[str, str]]:
     cur = since
     while cur < end:
         nxt = _add_months(cur, 3)
-        if nxt > end:
-            nxt = end
+        nxt = min(nxt, end)
         windows.append((cur.isoformat(), nxt.isoformat()))
         cur = nxt
     return windows

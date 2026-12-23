@@ -90,8 +90,10 @@ def cmd_fetch(settings: Settings, args: argparse.Namespace) -> int:
     merged = rebuild_curated_bars(settings)
     warnings = (
         [
-            f"Failed fetching {len(fetch_summary['failed'])} symbols: "
-            f"{sorted(fetch_summary['failed'].keys())[:10]}"
+            (
+                f"Failed fetching {len(fetch_summary['failed'])} symbols: "
+                f"{sorted(fetch_summary['failed'].keys())[:10]}"
+            )
         ]
         if fetch_summary["failed"]
         else []

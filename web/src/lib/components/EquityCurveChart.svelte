@@ -104,11 +104,12 @@
 		return d.trim();
 	});
 
-	const yTicks = $derived.by(() => {
+	const yTickRows = $derived.by(() => {
 		const count = 4;
-		const out: number[] = [];
+		const out: { tick: number; y: number }[] = [];
 		for (let i = 0; i <= count; i++) {
-			out.push(bounds.min + ((bounds.max - bounds.min) * i) / count);
+			const tick = bounds.min + ((bounds.max - bounds.min) * i) / count;
+			out.push({ tick, y: yAt(tick) });
 		}
 		return out;
 	});
@@ -126,6 +127,7 @@
 	});
 
 	const activePoint = $derived(hoverIndex !== null ? validPoints[hoverIndex] ?? null : null);
+	const activeX = $derived(hoverIndex !== null ? xAt(hoverIndex) : null);
 
 	function handlePointerMove(e: PointerEvent) {
 		if (!containerEl || validPoints.length === 0) return;
@@ -184,11 +186,10 @@
 					</linearGradient>
 				</defs>
 
-				{#each yTicks as tick (tick)}
-					{@const y = yAt(tick)}
-					<line x1={padLeft} y1={y} x2={width - padRight} y2={y} stroke="#1e293b" stroke-dasharray="3 3" />
-					<text x={width - padRight + 8} y={y + 3.5} fill="#6f829a" font-size="10.5" font-family="JetBrains Mono, monospace">
-						{formatNumber(tick, 2)}x
+				{#each yTickRows as row (row.tick)}
+					<line x1={padLeft} y1={row.y} x2={width - padRight} y2={row.y} stroke="#1e293b" stroke-dasharray="3 3" />
+					<text x={width - padRight + 8} y={row.y + 3.5} fill="#6f829a" font-size="10.5" font-family="JetBrains Mono, monospace">
+						{formatNumber(row.tick, 2)}x
 					</text>
 				{/each}
 
@@ -233,13 +234,12 @@
 					</text>
 				{/each}
 
-				{#if hoverIndex !== null && activePoint}
-					{@const cx = xAt(hoverIndex)}
-					<line x1={cx} y1={padTop} x2={cx} y2={padTop + plotH} stroke="#475569" stroke-dasharray="3 3" />
+				{#if activeX !== null && activePoint}
+					<line x1={activeX} y1={padTop} x2={activeX} y2={padTop + plotH} stroke="#475569" stroke-dasharray="3 3" />
 					{#if isFiniteNumber(activePoint.benchmark)}
-						<circle cx={cx} cy={yAt(activePoint.benchmark)} r="3.2" fill="#9fb0c4" stroke="#0b0f14" stroke-width="1.5" />
+						<circle cx={activeX} cy={yAt(activePoint.benchmark)} r="3.2" fill="#9fb0c4" stroke="#0b0f14" stroke-width="1.5" />
 					{/if}
-					<circle cx={cx} cy={yAt(activePoint.equity)} r="4" fill="#10b981" stroke="#0b0f14" stroke-width="1.5" />
+					<circle cx={activeX} cy={yAt(activePoint.equity)} r="4" fill="#10b981" stroke="#0b0f14" stroke-width="1.5" />
 				{/if}
 			</svg>
 

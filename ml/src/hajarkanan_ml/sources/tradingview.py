@@ -248,7 +248,7 @@ def enrich_fundamentals(
         {
             "fetched_at": fetched_at,
             "source": "tradingview_indonesia_scanner",
-            "count": int(len(df)),
+            "count": len(df),
             "items": df.to_dict(orient="records"),
         },
     )
@@ -256,7 +256,7 @@ def enrich_fundamentals(
     dividend_nonnull = int(df["dividend_yield_recent"].notna().sum()) if len(df) else 0
     return {
         "symbols_requested": len(clean_symbols),
-        "rows_written": int(len(df)),
+        "rows_written": len(df),
         "rows_updated": int(sum(1 for r in rows if r.get("s"))),
         "dividend_yield_nonnull_pct": round(dividend_nonnull / len(df) * 100.0, 2)
         if len(df)

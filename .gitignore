@@ -13,6 +13,7 @@ ml/__pycache__/
 **/__pycache__/
 *.py[cod]
 .pytest_cache/
+.ruff_cache/
 ml/.ruff_cache/
 
 # Go
@@ -32,7 +33,7 @@ data/duckdb/
 data/export/
 data/models/*.onnx
 data/models/*.golden.json
-data/models/active_manifest.json
+data/models/*.json
 data/sqlite/
 *.db
 *.db-shm

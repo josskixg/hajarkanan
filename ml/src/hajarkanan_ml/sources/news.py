@@ -6,7 +6,7 @@ import concurrent.futures as cf
 import logging
 import re
 import time
-from datetime import date, datetime
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -19,12 +19,16 @@ from hajarkanan_ml.sources.news_parse import (
     NEWS_COLUMNS,
     _coerce_date,
     _date_bounds,
-    clean_text,
     google_windows,
     merge_news_frames,
     parse_rss_items,
     symbol_pattern,
-    tag_symbols,
+)
+from hajarkanan_ml.sources.news_parse import (
+    clean_text as clean_text,
+)
+from hajarkanan_ml.sources.news_parse import (
+    tag_symbols as tag_symbols,
 )
 
 logger = logging.getLogger(__name__)
@@ -185,8 +189,7 @@ def fetch_market_news(
                 ): sym
                 for sym in target
             }
-            done = 0
-            for fut in cf.as_completed(futures):
+            for done, fut in enumerate(cf.as_completed(futures), start=1):
                 sym = futures[fut]
                 try:
                     items, errors = fut.result()
@@ -195,7 +198,6 @@ def fetch_market_news(
                 google_count += len(items)
                 incoming.extend(items)
                 google_failures.extend(f"{sym} {err}" for err in errors)
-                done += 1
                 if done % 25 == 0 or done == len(target):
                     logger.info(
                         "Google News fetched %d/%d symbols (%d items so far)",
@@ -234,8 +236,8 @@ def fetch_market_news(
         "live_failures": live_failures,
         "google_failures": len(google_failures),
         "google_failure_sample": google_failures[:10],
-        "rows_before": int(len(existing)),
-        "rows_total": int(len(merged)),
+        "rows_before": len(existing),
+        "rows_total": len(merged),
         "new_links": int(new_rows),
         "mentioned_symbols": len(all_tags),
         "sources": {str(k): int(v) for k, v in merged["source"].value_counts().items()},

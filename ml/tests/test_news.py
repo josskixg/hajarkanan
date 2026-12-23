@@ -20,7 +20,7 @@ def _rss(
         f"<item><title>{title}</title><link>{link}</link>"
         f"<description>{desc}</description><pubDate>{pub}</pubDate></item>"
         "</channel></rss>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def test_clean_text_and_tag_symbols() -> None:

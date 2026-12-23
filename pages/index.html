@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hajarkanan v0.1.0 - TradingView Entry/SL/TP & BSJP/BPJS Monitor</title>
+  <link rel="stylesheet" href="./style.css" />
+  <script defer src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="card hdr">
+      <div class="hdr-left">
+        <h1>Hajarkanan BSJP & BPJS Monitor <span id="ver-badge" class="ver">v0.1.0</span></h1>
+        <div id="subhdr" class="muted">Memuat data.json & candles.json...</div>
+      </div>
+      <div class="grp">
+        <div id="badges" class="badges"></div>
+        <button id="theme-btn" class="btn" type="button">Tema</button>
+      </div>
+    </header>
+
+    <nav class="tabs">
+      <button class="tab active" data-tab="chart">Chart & Trade Plan (Entry/SL/TP)</button>
+      <button class="tab" data-tab="multi">Simulasi Rp 3jt Multi-Emiten</button>
+      <button class="tab" data-tab="live">Live Picks (225 Emiten)</button>
+      <button class="tab" data-tab="perf">Performa OOF & Ledger</button>
+    </nav>
+
+    <section id="tab-chart" class="panel">
+      <div class="chart-layout">
+        <div class="card">
+          <div class="toolbar">
+            <div class="grp">
+              <select id="chart-strat">
+                <option value="bsjp_idx_09">BSJP 09 (16:00 -> 09:00 BEI)</option>
+                <option value="bsjp_idx_c2c">BSJP C2C (16:00 -> 16:00 BEI)</option>
+                <option value="bpjs_clean_16">BPJS 16 (10:00 -> 16:00)</option>
+              </select>
+              <button class="btn active" type="button" data-tf="1d">1D</button>
+              <button class="btn" type="button" data-tf="1h">1H</button>
+            </div>
+            <div class="grp">
+              <button class="btn active" type="button" data-mode="auto">Chart Lokal</button>
+              <button class="btn" type="button" data-mode="tv_embed">TradingView Live</button>
+              <a id="tv-ext-link" class="btn" target="_blank" rel="noopener noreferrer" href="https://www.tradingview.com/">Buka di TV</a>
+            </div>
+          </div>
+          <div id="sym-banner" class="sym-banner"></div>
+          <div id="ohlc-hud" class="ohlc-hud"></div>
+          <div class="chart-stage">
+            <div id="chart-mount"></div>
+            <canvas id="chart-canvas" class="hidden"></canvas>
+            <iframe id="tv-iframe" class="hidden" title="TradingView Chart Embed" loading="lazy"></iframe>
+          </div>
+          <div id="legend-row" class="legend-row"></div>
+        </div>
+
+        <aside style="display:flex;flex-direction:column;gap:12px">
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <b style="font-size:13.5px">Trade Plan (BEI Tick)</b>
+              <button id="reset-atr" class="btn" type="button" style="padding:3px 7px;font-size:11px">Reset ATR-14</button>
+            </div>
+            <div class="plan-grid">
+              <div class="field" style="grid-column:1 / -1">
+                <label for="inp-cap">Modal Slot (Rp)</label>
+                <input id="inp-cap" type="number" step="100000" min="10000" />
+              </div>
+              <div class="field">
+                <label for="inp-entry">Entry At (Rp)</label>
+                <input id="inp-entry" type="number" step="1" min="1" />
+              </div>
+              <div class="field">
+                <label for="inp-sl">Stop Loss (Rp)</label>
+                <input id="inp-sl" type="number" step="1" min="1" />
+              </div>
+              <div class="field">
+                <label for="inp-tp1">Target TP1 (Rp)</label>
+                <input id="inp-tp1" type="number" step="1" min="1" />
+              </div>
+              <div class="field">
+                <label for="inp-tp2">Target TP2 (Rp)</label>
+                <input id="inp-tp2" type="number" step="1" min="1" />
+              </div>
+              <div class="field">
+                <label for="inp-bfee">Fee Beli (%)</label>
+                <input id="inp-bfee" type="number" step="0.01" min="0" />
+              </div>
+              <div class="field">
+                <label for="inp-sfee">Fee Jual (%)</label>
+                <input id="inp-sfee" type="number" step="0.01" min="0" />
+              </div>
+            </div>
+            <div id="calc-summary" class="kv-list"></div>
+            <div class="note-box">
+              Level SL/TP default memakai template risiko <b>ATR-14</b> dari bar OHLCV (<b>ASSUMED</b>), bukan prediksi harga eksak model. Sesuaikan angka di atas untuk memindahkan garis langsung di chart.
+            </div>
+          </div>
+
+          <div class="card">
+            <b style="font-size:13px">Top 10 Picks (Klik -> Chart)</b>
+            <div class="tbl-wrap" style="margin-top:6px">
+              <table>
+                <thead>
+                  <tr><th>Emiten</th><th class="num">Entry</th><th class="num">SL</th><th class="num">TP1</th><th class="num">Edge</th></tr>
+                </thead>
+                <tbody id="rail-tbody" class="mono"></tbody>
+              </table>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <section id="tab-multi" class="panel hidden">
+      <div class="card">
+        <div class="toolbar">
+          <b style="font-size:14px">Simulasi Multi-Emiten Rp 3jt/Hari - Strict OOS Nov 2026 (225 Emiten)</b>
+          <select id="multi-strat">
+            <option value="bsjp_idx_09">BSJP 09 (16:00 -> 09:00 BEI)</option>
+            <option value="bsjp_idx_c2c">BSJP C2C (16:00 -> 16:00 BEI)</option>
+            <option value="bpjs_clean_16">BPJS 16 (10:00 -> 16:00)</option>
+          </select>
+        </div>
+        <div class="tbl-wrap">
+          <table>
+            <thead>
+              <tr><th>Mode</th><th class="num">Emiten/Hr</th><th class="num">Unik</th><th class="num">Trade</th><th class="num">Win%</th><th class="num">Max DD</th><th class="num">Equity 0.40%</th><th class="num">Ret 0.60%</th></tr>
+            </thead>
+            <tbody id="multi-tbody" class="mono"></tbody>
+          </table>
+        </div>
+        <div id="t2-note" class="note-box"></div>
+      </div>
+
+      <div class="card" style="margin-top:12px">
+        <div class="toolbar">
+          <b style="font-size:14px">Keranjang Live 2026-12-21 (Modal Rp 3jt, 1 Lot = 100 lbr)</b>
+          <div class="grp">
+            <select id="multi-basket"></select>
+            <span id="basket-meta" class="muted mono"></span>
+          </div>
+        </div>
+        <div class="tbl-wrap">
+          <table>
+            <thead>
+              <tr><th>Emiten</th><th class="num">Lot</th><th class="num">Entry At</th><th class="num">SL</th><th class="num">TP1</th><th class="num">TP2</th><th class="num">Biaya</th><th class="num">Edge</th></tr>
+            </thead>
+            <tbody id="basket-tbody" class="mono"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:12px">
+        <div class="toolbar">
+          <b style="font-size:14px">Log Harian November 2026 (Plan Terfokus)</b>
+          <select id="plan-sel"></select>
+        </div>
+        <div id="plan-summary" class="muted mono" style="margin-bottom:6px"></div>
+        <div class="tbl-wrap">
+          <table>
+            <thead>
+              <tr><th>Tanggal</th><th>Order</th><th class="num">Terpakai</th><th class="num">P&L (Rp)</th><th class="num">Equity</th></tr>
+            </thead>
+            <tbody id="plan-tbody" class="mono"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-live" class="panel hidden">
+      <div class="card">
+        <div class="toolbar">
+          <div class="grp">
+            <select id="live-st">
+              <option value="bsjp_idx_09">BSJP 09 (16:00 -> 09:00 BEI)</option>
+              <option value="bsjp_idx_c2c">BSJP C2C (16:00 -> 16:00 BEI)</option>
+              <option value="bpjs_clean_16">BPJS 16 (10:00 -> 16:00)</option>
+            </select>
+            <input id="live-q" type="text" placeholder="Cari emiten..." />
+          </div>
+          <span id="live-meta" class="muted"></span>
+        </div>
+        <div class="tbl-wrap">
+          <table>
+            <thead>
+              <tr><th>#</th><th>Emiten</th><th class="num">Entry At</th><th class="num">SL</th><th class="num">TP1</th><th class="num">TP2</th><th class="num">R:R TP1</th><th class="num">P_up</th><th class="num">P_dn</th><th class="num">Edge</th></tr>
+            </thead>
+            <tbody id="live-tbody" class="mono"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-perf" class="panel hidden">
+      <div class="card">
+        <b style="font-size:14px">Ringkasan OOF Papan Reguler (567-568 Hari Bursa, Tanpa Bias FCA)</b>
+        <div class="tbl-wrap" style="margin-top:8px">
+          <table>
+            <thead>
+              <tr><th>Strategi</th><th>Rule</th><th class="num">Tr/bln</th><th class="num">AUC Up/Dn</th><th class="num">EV 0.40%</th><th class="num">PF 0.40%</th><th class="num">EV 0.60%</th><th class="num">Nov 2026</th></tr>
+            </thead>
+            <tbody id="perf-tbody" class="mono"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <b style="font-size:14px">Shadow Ledger Harian (bsjp_bpjs_ledger.json)</b>
+        <div id="led-summary" class="muted mono" style="margin:6px 0"></div>
+        <div class="tbl-wrap">
+          <table>
+            <thead>
+              <tr><th>Strategi</th><th>Tanggal</th><th>Emiten</th><th class="num">Harga</th><th class="num">Edge</th><th>Status</th><th class="num">Net Ret</th></tr>
+            </thead>
+            <tbody id="led-tbody" class="mono"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="./chart.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

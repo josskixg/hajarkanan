@@ -167,10 +167,9 @@
 					</thead>
 					<tbody class="divide-y divide-hairline">
 						{#each experiments as exp (exp.id)}
-							{@const selected = selectedExp?.id === exp.id}
 							<tr
 								onclick={() => (selectedId = exp.id)}
-								class="cursor-pointer transition-colors {selected
+								class="cursor-pointer transition-colors {selectedExp?.id === exp.id
 									? 'bg-emerald/10 hover:bg-emerald/12'
 									: 'hover:bg-surface-hover/70'}"
 							>

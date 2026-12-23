@@ -88,18 +88,23 @@
 
 		<nav class="flex-1 overflow-y-auto px-3 py-4 space-y-1">
 			{#each navItems as item (item.href)}
-				{@const active = isActive(item.href, item.exact)}
-				{@const Icon = item.icon}
 				<a
 					href={item.href}
-					class="flex items-start gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors {active
+					class="flex items-start gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors {isActive(
+						item.href,
+						item.exact
+					)
 						? 'bg-emerald/12 text-emerald border border-emerald/25'
 						: 'text-ink-secondary border border-transparent hover:bg-surface-elevated hover:text-ink'}"
 				>
-					<Icon class="mt-0.5 h-4 w-4 shrink-0" />
+					<item.icon class="mt-0.5 h-4 w-4 shrink-0" />
 					<div class="min-w-0 leading-tight">
 						<div class="font-medium truncate">{item.label}</div>
-						<div class="mt-0.5 text-[11px] {active ? 'text-emerald/80' : 'text-ink-muted'} truncate">
+						<div
+							class="mt-0.5 text-[11px] {isActive(item.href, item.exact)
+								? 'text-emerald/80'
+								: 'text-ink-muted'} truncate"
+						>
 							{item.desc}
 						</div>
 					</div>
@@ -225,16 +230,17 @@
 				</div>
 				<nav class="flex-1 overflow-y-auto px-3 py-4 space-y-1">
 					{#each navItems as item (item.href)}
-						{@const active = isActive(item.href, item.exact)}
-						{@const Icon = item.icon}
 						<a
 							href={item.href}
 							onclick={() => (mobileOpen = false)}
-							class="flex items-start gap-3 rounded-lg px-3 py-2.5 text-sm {active
+							class="flex items-start gap-3 rounded-lg px-3 py-2.5 text-sm {isActive(
+								item.href,
+								item.exact
+							)
 								? 'bg-emerald/12 text-emerald border border-emerald/25'
 								: 'text-ink-secondary border border-transparent hover:bg-surface-elevated hover:text-ink'}"
 						>
-							<Icon class="mt-0.5 h-4 w-4 shrink-0" />
+							<item.icon class="mt-0.5 h-4 w-4 shrink-0" />
 							<div class="leading-tight">
 								<div class="font-medium">{item.label}</div>
 								<div class="mt-0.5 text-[11px] text-ink-muted">{item.desc}</div>

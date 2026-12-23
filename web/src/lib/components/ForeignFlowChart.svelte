@@ -79,6 +79,15 @@
 
 	const activeBar = $derived(hoverIndex !== null ? bars[hoverIndex] ?? null : null);
 
+	const flowBars = $derived(
+		bars.flatMap((bar, i) => {
+			if (!bar.foreign_available || !isFiniteNumber(bar.foreign_net)) return [];
+			const h = Math.max(1, barHeight(bar.foreign_net));
+			const pos = bar.foreign_net >= 0;
+			return [{ index: i, date: bar.date, cx: xCenter(i), h, pos }];
+		})
+	);
+
 	function handlePointerMove(e: PointerEvent) {
 		if (!containerEl || bars.length === 0) return;
 		const rect = containerEl.getBoundingClientRect();
@@ -137,20 +146,15 @@
 					-{formatRupiahCompact(maxAbs / 1.1).replace('Rp ', '')}
 				</text>
 
-				{#each bars as bar, i (bar.date)}
-					{#if bar.foreign_available && isFiniteNumber(bar.foreign_net)}
-						{@const cx = xCenter(i)}
-						{@const h = Math.max(1, barHeight(bar.foreign_net))}
-						{@const pos = bar.foreign_net >= 0}
-						<rect
-							x={cx - barW / 2}
-							y={pos ? zeroY - h : zeroY}
-							width={barW}
-							height={h}
-							rx="0.5"
-							fill={hoverIndex === i ? (pos ? '#34d399' : '#fb7185') : pos ? 'rgba(16, 185, 129, 0.78)' : 'rgba(244, 63, 94, 0.78)'}
-						/>
-					{/if}
+				{#each flowBars as fb (fb.date)}
+					<rect
+						x={fb.cx - barW / 2}
+						y={fb.pos ? zeroY - fb.h : zeroY}
+						width={barW}
+						height={fb.h}
+						rx="0.5"
+						fill={hoverIndex === fb.index ? (fb.pos ? '#34d399' : '#fb7185') : fb.pos ? 'rgba(16, 185, 129, 0.78)' : 'rgba(244, 63, 94, 0.78)'}
+					/>
 				{/each}
 
 				{#each xTicks as idx (idx)}

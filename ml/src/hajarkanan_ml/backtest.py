@@ -45,6 +45,8 @@ class BacktestConfig:
     auto_reject: AutoRejectConfig = DEFAULT_AUTO_REJECT
     filter_ara_arb: bool = True
     score_direction: str = "higher_better"
+    slippage_bps: float = 0.0
+    max_participation_pct: float = 0.0
 
 
 def _compute_metrics(
@@ -145,7 +147,6 @@ def run_backtest(
     # symbol -> {shares, entry_adj_price, entry_cost_idr}
     positions: dict[str, dict[str, float]] = {}
     last_adj_price: dict[str, float] = {}
-    last_raw_price: dict[str, float] = {}
 
     benchmark = 1.0
     prev_liq_adj: dict[str, float] = {}
@@ -158,6 +159,7 @@ def run_backtest(
     skipped_suspended = 0
 
     ascending = cfg.score_direction == "lower_better"
+    slip_rate = max(0.0, cfg.slippage_bps) / 10_000.0
 
     # Rebalance decisions computed from day t-1 signals, executed at day t close (no lookahead).
     for day_idx, d in enumerate(dates):
@@ -178,11 +180,8 @@ def run_backtest(
         # Update latest known marks.
         for sym, row in today.items():
             adj_p = float(row["adj_close"])
-            raw_p = float(row["close"])
             if math.isfinite(adj_p) and adj_p > 0:
                 last_adj_price[sym] = adj_p
-            if math.isfinite(raw_p) and raw_p > 0:
-                last_raw_price[sym] = raw_p
 
         # Rebalance on day t using signal generated on day t-1.
         if day_idx > 0 and ((day_idx - 1) % cfg.rebalance_every_days == 0):
@@ -210,12 +209,17 @@ def run_backtest(
                 raw_close = float(row["close"])
                 prev_c = row.get("prev_close")
                 high = row.get("high")
-                if cfg.filter_ara_arb and prev_c is not None and math.isfinite(float(prev_c)) and float(prev_c) > 0:
-                    if is_at_arb(raw_close, float(prev_c), float(high) if high is not None else None, cfg.auto_reject, locked_only=True):
-                        skipped_arb += 1
-                        continue
+                if (
+                    cfg.filter_ara_arb
+                    and prev_c is not None
+                    and math.isfinite(float(prev_c))
+                    and float(prev_c) > 0
+                    and is_at_arb(raw_close, float(prev_c), float(high) if high is not None else None, cfg.auto_reject, locked_only=True)
+                ):
+                    skipped_arb += 1
+                    continue
 
-                fill_raw = round_to_tick(raw_close, mode="down")
+                fill_raw = round_to_tick(raw_close * (1.0 - slip_rate), mode="down")
                 adj_factor = float(row.get("adj_factor", 1.0) or 1.0)
                 fill_adj = fill_raw * adj_factor
 
@@ -231,7 +235,7 @@ def run_backtest(
             total_eq = cash + held_value
             target_per_slot = total_eq / max(1, cfg.top_k)
 
-            # 3) Buy missing desired symbols respecting lots, cash, fees, suspensions, ARA.
+            # 3) Buy missing desired symbols respecting lots, cash, fees, slippage, participation, suspensions, ARA.
             for sym in desired:
                 if sym in positions:
                     continue
@@ -242,18 +246,28 @@ def run_backtest(
                 raw_close = float(row["close"])
                 prev_c = row.get("prev_close")
                 low = row.get("low")
-                if cfg.filter_ara_arb and prev_c is not None and math.isfinite(float(prev_c)) and float(prev_c) > 0:
-                    if is_at_ara(raw_close, float(prev_c), float(low) if low is not None else None, cfg.auto_reject, locked_only=True):
-                        skipped_ara += 1
-                        continue
+                if (
+                    cfg.filter_ara_arb
+                    and prev_c is not None
+                    and math.isfinite(float(prev_c))
+                    and float(prev_c) > 0
+                    and is_at_ara(raw_close, float(prev_c), float(low) if low is not None else None, cfg.auto_reject, locked_only=True)
+                ):
+                    skipped_ara += 1
+                    continue
 
-                fill_raw = round_to_tick(raw_close, mode="up")
+                fill_raw = round_to_tick(raw_close * (1.0 + slip_rate), mode="up")
                 adj_factor = float(row.get("adj_factor", 1.0) or 1.0)
                 fill_adj = fill_raw * adj_factor
                 if fill_adj <= 0:
                     continue
 
                 budget = min(target_per_slot, cash)
+                if cfg.max_participation_pct > 0:
+                    day_val = float(row.get("value_idr", 0.0) or 0.0)
+                    if day_val <= 0:
+                        day_val = raw_close * float(row.get("volume", 0.0) or 0.0)
+                    budget = min(budget, day_val * cfg.max_participation_pct)
                 unit_cost = fill_adj * (1.0 + cfg.buy_fee)
                 shares = round_lots(budget / unit_cost, cfg.lot_size)
                 if shares <= 0:

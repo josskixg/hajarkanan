@@ -42,7 +42,7 @@ def update_pipeline_status(
         liquid_symbols = int(
             latest[latest["in_liquid_universe"].astype(bool)]["symbol"].nunique()
         )
-        total_rows = int(len(features_df))
+        total_rows = len(features_df)
         liquid_rows = int(features_df["in_liquid_universe"].astype(bool).sum())
         foreign_pct = float(features_df["foreign_available"].mean() * 100.0)
         freq_pct = float(features_df["frequency_available"].mean() * 100.0)
@@ -56,7 +56,7 @@ def update_pipeline_status(
         date_max = as_of_date
         total_symbols = int(bars["symbol"].nunique())
         liquid_symbols = 0
-        total_rows = int(len(bars))
+        total_rows = len(bars)
         liquid_rows = 0
         foreign_pct = float(bars["foreign_available"].mean() * 100.0)
         freq_pct = float(bars["frequency_available"].mean() * 100.0)

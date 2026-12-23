@@ -7,7 +7,6 @@ from datetime import datetime, timedelta, timezone
 
 from hajarkanan_ml.sources import tradingview_intraday as tv
 
-
 WIB = timezone(timedelta(hours=7))
 
 

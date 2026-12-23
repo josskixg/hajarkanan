@@ -259,3 +259,17 @@ def test_clean_intraday_bars_repairs_scale_and_preserves_partial_day() -> None:
     partial = out[out["symbol"] == "PARTIAL"].iloc[0]
     assert partial["close"] == pytest.approx(95.0)
     assert partial["volume"] == pytest.approx(200.0)
+
+
+def test_merge_bar_frames_applies_tv_daily_for_single_source() -> None:
+    from hajarkanan_ml.storage import merge_bar_frames
+
+    idx_only = pd.DataFrame(
+        [
+            {"symbol": "BBCA", "date": "2021-05-24", "open": 33000.0, "high": 33200.0, "low": 32800.0, "close": 33000.0, "adj_close": 33000.0, "volume": 1e6, "value_idr": 3.3e10, "value_source": "idx_official", "data_source": "idx_import"},
+        ]
+    )
+    tv = pd.DataFrame([{"symbol": "BBCA", "date": "2021-05-24", "close": 6600.0}])
+    merged = merge_bar_frames(pd.DataFrame(), idx_only, tv_daily_df=tv)
+    assert merged.iloc[0]["adj_close"] == pytest.approx(6600.0)
+

@@ -10,15 +10,18 @@
 		formatRupiahPrice,
 		formatVolume
 	} from '$lib/format';
+	import type { TradeLevels } from '$lib/tradePlan';
+	import TradePlanOverlay from '$lib/components/chart/TradePlanOverlay.svelte';
 	import { onMount } from 'svelte';
 
 	interface Props {
 		bars: StockBar[];
 		symbol?: string;
 		height?: number;
+		tradeLevels?: TradeLevels | null;
 	}
 
-	let { bars = [], symbol = '', height = 380 }: Props = $props();
+	let { bars = [], symbol = '', height = 380, tradeLevels = null }: Props = $props();
 
 	let containerEl = $state<HTMLDivElement | null>(null);
 	let width = $state(800);
@@ -29,9 +32,7 @@
 		width = Math.max(320, containerEl.clientWidth);
 		const ro = new ResizeObserver((entries) => {
 			for (const entry of entries) {
-				if (entry.contentRect.width > 0) {
-					width = Math.max(320, entry.contentRect.width);
-				}
+				if (entry.contentRect.width > 0) width = Math.max(320, entry.contentRect.width);
 			}
 		});
 		ro.observe(containerEl);
@@ -39,21 +40,14 @@
 	});
 
 	const padLeft = 10;
-	const padRight = 68;
+	const padRight = 82;
 	const padTop = 18;
 	const padBottom = 26;
 	const volGap = 14;
 
 	const validBars = $derived(
-		bars.filter(
-			(b) =>
-				Number.isFinite(b.open) &&
-				Number.isFinite(b.high) &&
-				Number.isFinite(b.low) &&
-				Number.isFinite(b.close)
-		)
+		bars.filter((b) => [b.open, b.high, b.low, b.close].every(Number.isFinite))
 	);
-
 	const plotW = $derived(Math.max(100, width - padLeft - padRight));
 	const innerH = $derived(Math.max(120, height - padTop - padBottom));
 	const priceH = $derived(Math.round(innerH * 0.74));
@@ -62,11 +56,18 @@
 
 	const priceBounds = $derived.by(() => {
 		if (validBars.length === 0) return { min: 0, max: 100 };
-		let min = Infinity;
-		let max = -Infinity;
+		let min = Infinity, max = -Infinity;
 		for (const b of validBars) {
 			if (b.low < min) min = b.low;
 			if (b.high > max) max = b.high;
+		}
+		if (tradeLevels) {
+			for (const p of [tradeLevels.sl, tradeLevels.entry, tradeLevels.bep, tradeLevels.tp1, tradeLevels.tp2]) {
+				if (Number.isFinite(p) && p > 0) {
+					if (p < min) min = p;
+					if (p > max) max = p;
+				}
+			}
 		}
 		if (!Number.isFinite(min) || !Number.isFinite(max)) return { min: 0, max: 100 };
 		if (min === max) {
@@ -102,29 +103,63 @@
 		return volTop + volH - (Math.max(0, v) / maxVol) * volH;
 	}
 
-	const priceTicks = $derived.by(() => {
+	const priceTickRows = $derived.by(() => {
 		const { min, max } = priceBounds;
 		const count = 4;
-		const out: number[] = [];
+		const out: { tick: number; y: number }[] = [];
 		for (let i = 0; i <= count; i++) {
-			out.push(min + ((max - min) * i) / count);
+			const tick = min + ((max - min) * i) / count;
+			out.push({ tick, y: yPrice(tick) });
 		}
 		return out;
 	});
 
-	const xTicks = $derived.by(() => {
+	const xTickRows = $derived.by(() => {
 		if (validBars.length === 0) return [];
-		if (validBars.length === 1) return [0];
+		if (validBars.length === 1) return [{ idx: 0, cx: xCenter(0) }];
 		const target = width < 520 ? 3 : 5;
 		const count = Math.min(target, validBars.length);
 		const set = new Set<number>();
 		for (let i = 0; i < count; i++) {
 			set.add(Math.round((i * (validBars.length - 1)) / (count - 1)));
 		}
-		return Array.from(set).sort((a, b) => a - b);
+		return Array.from(set)
+			.sort((a, b) => a - b)
+			.map((idx) => ({ idx, cx: xCenter(idx) }));
 	});
 
+	const chartBars = $derived(
+		validBars.map((bar, i) => {
+			const cx = xCenter(i);
+			const up = bar.close >= bar.open;
+			const vy = yVol(bar.volume);
+			const vh = Math.max(1, volTop + volH - vy);
+			const color = bar.is_suspended ? '#6f829a' : up ? '#10b981' : '#f43f5e';
+			const yHigh = yPrice(bar.high);
+			const yLow = yPrice(bar.low);
+			const yOpen = yPrice(bar.open);
+			const yClose = yPrice(bar.close);
+			return {
+				date: bar.date,
+				cx,
+				up,
+				vy,
+				vh,
+				color,
+				yHigh,
+				yLow,
+				rectY: Math.min(yOpen, yClose),
+				rectH: Math.max(1.2, Math.abs(yClose - yOpen))
+			};
+		})
+	);
+
 	const activeBar = $derived(hoverIndex !== null ? validBars[hoverIndex] ?? null : null);
+	const activeCrosshair = $derived(
+		hoverIndex !== null && activeBar
+			? { cx: xCenter(hoverIndex), cy: yPrice(activeBar.close) }
+			: null
+	);
 	const activePrevClose = $derived(
 		hoverIndex !== null && hoverIndex > 0 ? validBars[hoverIndex - 1]?.close ?? null : null
 	);
@@ -172,25 +207,24 @@
 		>
 			<svg {width} {height} class="block overflow-visible">
 				<!-- Horizontal price grid & labels -->
-				{#each priceTicks as tick (tick)}
-					{@const y = yPrice(tick)}
+				{#each priceTickRows as row (row.tick)}
 					<line
 						x1={padLeft}
-						y1={y}
+						y1={row.y}
 						x2={width - padRight}
-						y2={y}
+						y2={row.y}
 						stroke="#1e293b"
 						stroke-dasharray="3 3"
 						stroke-width="1"
 					/>
 					<text
 						x={width - padRight + 8}
-						y={y + 3.5}
+						y={row.y + 3.5}
 						fill="#6f829a"
 						font-size="10.5"
 						font-family="JetBrains Mono, monospace"
 					>
-						{formatNumber(tick, 0)}
+						{formatNumber(row.tick, 0)}
 					</text>
 				{/each}
 
@@ -214,66 +248,46 @@
 				</text>
 
 				<!-- Volume bars -->
-				{#each validBars as bar, i (bar.date)}
-					{@const cx = xCenter(i)}
-					{@const up = bar.close >= bar.open}
-					{@const vy = yVol(bar.volume)}
-					{@const vh = Math.max(1, volTop + volH - vy)}
+				{#each chartBars as b (b.date)}
 					<rect
-						x={cx - bodyW / 2}
-						y={vy}
+						x={b.cx - bodyW / 2}
+						y={b.vy}
 						width={bodyW}
-						height={vh}
-						fill={up ? 'rgba(16, 185, 129, 0.32)' : 'rgba(244, 63, 94, 0.32)'}
+						height={b.vh}
+						fill={b.up ? 'rgba(16, 185, 129, 0.32)' : 'rgba(244, 63, 94, 0.32)'}
 						rx="0.5"
 					/>
 				{/each}
 
 				<!-- Candlesticks -->
-				{#each validBars as bar, i (bar.date)}
-					{@const cx = xCenter(i)}
-					{@const up = bar.close >= bar.open}
-					{@const color = bar.is_suspended ? '#6f829a' : up ? '#10b981' : '#f43f5e'}
-					{@const yHigh = yPrice(bar.high)}
-					{@const yLow = yPrice(bar.low)}
-					{@const yOpen = yPrice(bar.open)}
-					{@const yClose = yPrice(bar.close)}
-					{@const rectY = Math.min(yOpen, yClose)}
-					{@const rectH = Math.max(1.2, Math.abs(yClose - yOpen))}
-					<line x1={cx} y1={yHigh} x2={cx} y2={yLow} stroke={color} stroke-width="1.2" />
-					<rect
-						x={cx - bodyW / 2}
-						y={rectY}
-						width={bodyW}
-						height={rectH}
-						fill={color}
-						rx="0.5"
-					/>
+				{#each chartBars as b (b.date)}
+					<line x1={b.cx} y1={b.yHigh} x2={b.cx} y2={b.yLow} stroke={b.color} stroke-width="1.2" />
+					<rect x={b.cx - bodyW / 2} y={b.rectY} width={bodyW} height={b.rectH} fill={b.color} rx="0.5" />
 				{/each}
+				{#if tradeLevels}
+					<TradePlanOverlay levels={tradeLevels} {padLeft} {padRight} {width} {yPrice} />
+				{/if}
 
 				<!-- X axis date labels -->
-				{#each xTicks as idx (idx)}
-					{@const cx = xCenter(idx)}
+				{#each xTickRows as t (t.idx)}
 					<text
-						x={cx}
+						x={t.cx}
 						y={height - 7}
-						text-anchor={idx === 0 ? 'start' : idx === validBars.length - 1 ? 'end' : 'middle'}
+						text-anchor={t.idx === 0 ? 'start' : t.idx === validBars.length - 1 ? 'end' : 'middle'}
 						fill="#6f829a"
 						font-size="10.5"
 						font-family="JetBrains Mono, monospace"
 					>
-						{formatDateShortID(validBars[idx].date)}
+						{formatDateShortID(validBars[t.idx].date)}
 					</text>
 				{/each}
 
 				<!-- Hover Crosshair -->
-				{#if hoverIndex !== null && activeBar}
-					{@const cx = xCenter(hoverIndex)}
-					{@const cy = yPrice(activeBar.close)}
+				{#if activeCrosshair && activeBar}
 					<line
-						x1={cx}
+						x1={activeCrosshair.cx}
 						y1={padTop}
-						x2={cx}
+						x2={activeCrosshair.cx}
 						y2={volTop + volH}
 						stroke="#475569"
 						stroke-dasharray="3 3"
@@ -281,25 +295,24 @@
 					/>
 					<line
 						x1={padLeft}
-						y1={cy}
+						y1={activeCrosshair.cy}
 						x2={width - padRight}
-						y2={cy}
+						y2={activeCrosshair.cy}
 						stroke="#475569"
 						stroke-dasharray="3 3"
 						stroke-width="1"
 					/>
 					<circle
-						cx={cx}
-						cy={cy}
+						cx={activeCrosshair.cx}
+						cy={activeCrosshair.cy}
 						r="3.5"
 						fill={activeBar.close >= activeBar.open ? '#10b981' : '#f43f5e'}
 						stroke="#0b0f14"
 						stroke-width="1.5"
 					/>
-					<!-- Right axis price tag -->
 					<rect
 						x={width - padRight + 2}
-						y={cy - 9}
+						y={activeCrosshair.cy - 9}
 						width={padRight - 4}
 						height="18"
 						rx="3"
@@ -308,7 +321,7 @@
 					/>
 					<text
 						x={width - padRight + 8}
-						y={cy + 3.5}
+						y={activeCrosshair.cy + 3.5}
 						fill="#e8eef5"
 						font-size="10"
 						font-weight="600"

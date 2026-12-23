@@ -177,10 +177,7 @@ def is_at_arb(
 
 def normalize_symbol(symbol: str) -> str:
     """Normalize ticker symbol by stripping whitespace, uppercase, and `.JK` suffix."""
-    s = symbol.strip().upper()
-    if s.endswith(".JK"):
-        s = s[:-3]
-    return s
+    return symbol.strip().upper().removesuffix(".JK")
 
 
 def is_regular_equity_symbol(
@@ -213,10 +210,7 @@ def is_regular_equity_symbol(
 
     # IDX standard assigns X-prefixed 4-letter codes to ETFs / mutual fund units.
     # No regular IDX common equity currently uses leading 'X' under IDX ticker rules.
-    if code.startswith("X"):
-        return False
-
-    return True
+    return not code.startswith("X")
 
 
 def round_lots(shares: float, lot_size: int = LOT_SIZE) -> int:

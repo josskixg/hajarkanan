@@ -15,8 +15,10 @@
 	import CandlestickChart from '$lib/components/CandlestickChart.svelte';
 	import ForeignFlowChart from '$lib/components/ForeignFlowChart.svelte';
 	import StockMetricsPanels from '$lib/components/stock/StockMetricsPanels.svelte';
+	import TradePlanCard from '$lib/components/stock/TradePlanCard.svelte';
 	import ScoreBadge from '$lib/components/ScoreBadge.svelte';
 	import EmptyState from '$lib/components/EmptyState.svelte';
+	import { computeAtr14, defaultTradeLevels, type TradeLevels } from '$lib/tradePlan';
 	import { ArrowLeft, Loader2, RefreshCw, Star } from 'lucide-svelte';
 
 	const symbol = $derived((page.params.symbol ?? '').toUpperCase());
@@ -27,6 +29,10 @@
 	let detail = $state<StockDetailResponse | null>(null);
 	let watchLoading = $state(false);
 	let watchError = $state<string | null>(null);
+	let showOverlay = $state(true);
+	let capitalIdr = $state(3_000_000);
+	let customLevels = $state<TradeLevels | null>(null);
+	let lastLevelKey = $state('');
 
 	const timeframes = [
 		{ label: '60H', value: 60 },
@@ -75,10 +81,23 @@
 	const latest = $derived(detail?.latest ?? null);
 	const bars = $derived(detail?.bars ?? []);
 	const activeModels = $derived(detail?.active_models ?? []);
+	const atr14 = $derived(computeAtr14(bars));
+	const refPrice = $derived(latest?.close ?? bars[bars.length - 1]?.close ?? 0);
+	const activeLevels = $derived(
+		customLevels ?? (refPrice > 0 ? defaultTradeLevels(refPrice, atr14) : null)
+	);
+
+	$effect(() => {
+		const key = `${symbol}:${refPrice}`;
+		if (symbol && refPrice > 0 && key !== lastLevelKey) {
+			lastLevelKey = key;
+			customLevels = defaultTradeLevels(refPrice, atr14);
+		}
+	});
 </script>
 
 <svelte:head>
-	<title>{symbol || 'Detail Saham'} — hajarkanan</title>
+	<title>{symbol || 'Detail Saham'} - hajarkanan</title>
 </svelte:head>
 
 <div class="space-y-5">
@@ -98,7 +117,7 @@
 	{:else if loading && !detail}
 		<div class="panel p-12 flex flex-col items-center justify-center gap-2 text-xs text-ink-secondary">
 			<Loader2 class="h-5 w-5 animate-spin text-emerald" />
-			<span>Memuat riwayat harga &amp; skor {symbol}…</span>
+			<span>Memuat riwayat harga &amp; skor {symbol}...</span>
 		</div>
 	{:else if detail}
 		<div class="panel p-5">
@@ -107,7 +126,7 @@
 					<div class="flex flex-wrap items-center gap-2.5">
 						<h1 class="font-mono text-2xl font-bold tracking-tight text-ink sm:text-3xl">{detail.symbol}</h1>
 						{#if latest?.in_liquid_universe}
-							<span class="rounded-full border border-emerald/35 bg-emerald/12 px-2.5 py-0.5 text-[11px] font-medium text-emerald">Likuid (≥ Rp 1 M)</span>
+							<span class="rounded-full border border-emerald/35 bg-emerald/12 px-2.5 py-0.5 text-[11px] font-medium text-emerald">Likuid (&gt;= Rp 1 M)</span>
 						{:else if latest}
 							<span class="rounded-full border border-hairline-strong bg-surface-elevated px-2.5 py-0.5 text-[11px] font-medium text-ink-secondary">Di luar universe likuid</span>
 						{/if}
@@ -180,8 +199,24 @@
 					{/each}
 				</div>
 			</div>
-			<CandlestickChart {bars} symbol={detail.symbol} height={380} />
+			<CandlestickChart {bars} symbol={detail.symbol} height={380} tradeLevels={showOverlay ? activeLevels : null} />
 		</div>
+
+		{#if activeLevels}
+			<TradePlanCard
+				symbol={detail.symbol}
+				levels={activeLevels}
+				{atr14}
+				{capitalIdr}
+				{showOverlay}
+				onUpdate={(next) => (customLevels = next)}
+				onCapitalChange={(cap) => (capitalIdr = cap)}
+				onToggleOverlay={() => (showOverlay = !showOverlay)}
+				onReset={() => {
+					if (refPrice > 0) customLevels = defaultTradeLevels(refPrice, atr14);
+				}}
+			/>
+		{/if}
 
 		<div class="grid gap-5 lg:grid-cols-12">
 			<div class="panel p-4 sm:p-5 space-y-3 lg:col-span-7">

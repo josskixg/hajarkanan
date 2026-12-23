@@ -5,7 +5,7 @@ from __future__ import annotations
 import concurrent.futures as cf
 import logging
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +23,9 @@ from hajarkanan_ml.sources.tradingview_intraday import fetch_tv_intraday_bars
 from hajarkanan_ml.sources.yahoo_intraday import (
     INTRADAY_COLS,
     fetch_yahoo_intraday_symbol,
-    parse_yahoo_intraday,
+)
+from hajarkanan_ml.sources.yahoo_intraday import (
+    parse_yahoo_intraday as parse_yahoo_intraday,
 )
 from hajarkanan_ml.storage import write_json_atomic
 
@@ -172,7 +174,7 @@ def _summarize_df(
     col = ts_col if ts_col and ts_col in df.columns else date_col
     return {
         "timeframe": name,
-        "rows": int(len(df)),
+        "rows": len(df),
         "symbols": int(df["symbol"].nunique()),
         "min": str(df[col].min()),
         "max": str(df[col].max()),
@@ -296,7 +298,7 @@ def run_mtf_pipeline(
 
     _register_duckdb_views(settings.duckdb_path, curated_dir, all_views)
     report = {
-        "generated_at": datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "generated_at": datetime.now(tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "symbols_requested": len(symbols),
         "note": "TradingView websocket supplies the maximum history permitted by server plan/retention limits (anonymous caps are time-based per timeframe; earlier response stops at data_completed=limit); Yahoo Finance is the fallback. Re-run daily to keep bars fresh.",
         "timeframes": summaries,

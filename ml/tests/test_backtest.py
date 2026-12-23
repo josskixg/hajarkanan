@@ -61,3 +61,41 @@ def test_backtest_skips_suspended_and_locked_ara() -> None:
     assert res["skipped_ara"] == 1
     assert res["skipped_suspended"] == 1
     assert res["trades"] == 1
+
+
+def test_backtest_applies_slippage_and_participation_cap() -> None:
+    df = _flat_bars(10, close=1000.0)
+    df["value_idr"] = 5_000_000.0  # 10% cap = 500k IDR (~4 lots), strictly below 10M capital
+    base = run_backtest(
+        df,
+        score_col="score",
+        cfg=BacktestConfig(initial_capital_idr=10_000_000.0, top_k=1, rebalance_every_days=5),
+    )
+    capped = run_backtest(
+        df,
+        score_col="score",
+        cfg=BacktestConfig(
+            initial_capital_idr=10_000_000.0,
+            top_k=1,
+            rebalance_every_days=5,
+            slippage_bps=50.0,
+            max_participation_pct=0.10,
+        ),
+    )
+    assert capped["trades"] == 1
+    # Slippage makes flat trade slightly worse than zero-slippage cost; participation cap shrinks invested notional.
+    assert capped["total_return"] < 0.0
+    assert capped["total_return"] > base["total_return"]
+    # Without cap, 50 bps slippage must strictly worsen flat return vs 0 bps.
+    slipped = run_backtest(
+        df,
+        score_col="score",
+        cfg=BacktestConfig(
+            initial_capital_idr=10_000_000.0,
+            top_k=1,
+            rebalance_every_days=5,
+            slippage_bps=50.0,
+        ),
+    )
+    assert slipped["total_return"] < base["total_return"]
+

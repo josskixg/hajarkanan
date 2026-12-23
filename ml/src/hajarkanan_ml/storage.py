@@ -6,7 +6,7 @@ import json
 import math
 import os
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -44,7 +44,7 @@ BAR_COLUMNS = [
 
 def utc_now_iso() -> str:
     """Return current UTC timestamp formatted as YYYY-MM-DDTHH:MM:SSZ."""
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _sanitize_json(obj: Any) -> Any:
@@ -225,9 +225,9 @@ def merge_bar_frames(
     if y.empty and i.empty:
         return pd.DataFrame(columns=BAR_COLUMNS)
     if i.empty:
-        return y
+        return apply_tv_daily_adjustment(y, tv_daily_df) if (tv_daily_df is not None and not tv_daily_df.empty) else y
     if y.empty:
-        return i
+        return apply_tv_daily_adjustment(i, tv_daily_df) if (tv_daily_df is not None and not tv_daily_df.empty) else i
 
     merged = pd.merge(
         y,

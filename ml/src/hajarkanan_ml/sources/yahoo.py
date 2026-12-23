@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -108,7 +108,7 @@ def parse_yahoo_chart_payload(symbol: str, payload: dict[str, Any]) -> tuple[pd.
         c = closes[i] if i < len(closes) else None
         if c is None or not np.isfinite(float(c)) or float(c) <= 0:
             continue
-        dt_wib = datetime.fromtimestamp(int(ts), tz=timezone.utc).astimezone(JAKARTA_TZ)
+        dt_wib = datetime.fromtimestamp(int(ts), tz=UTC).astimezone(JAKARTA_TZ)
         o = opens[i] if i < len(opens) else c
         h = highs[i] if i < len(highs) else c
         lo = lows[i] if i < len(lows) else c
@@ -164,7 +164,7 @@ def fetch_symbol_history(
     """Fetch daily historical EOD bars for one IDX symbol from Yahoo Finance v8."""
     code = normalize_symbol(symbol)
     url = YAHOO_CHART_URL.format(ticker=to_yahoo_ticker(code))
-    now_utc = datetime.now(timezone.utc)
+    now_utc = datetime.now(UTC)
     period2 = int(now_utc.timestamp())
     period1 = int((now_utc - timedelta(days=int(years * 366))).timestamp())
     params = {

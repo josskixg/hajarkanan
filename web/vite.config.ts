@@ -2,7 +2,9 @@ import { sveltekit } from '@sveltejs/kit/vite';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
 
-const webPort = Number(process.env.WEB_PORT || process.env.PORT || 5173);
+const nodeEnv =
+	(globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
+const webPort = Number(nodeEnv.WEB_PORT || nodeEnv.PORT || 5173);
 
 export default defineConfig({
 	plugins: [tailwindcss(), sveltekit()],

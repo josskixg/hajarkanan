@@ -9,11 +9,10 @@ from typing import Any
 import numpy as np
 import onnx
 import onnxruntime as ort
+from colab_1h_features import FEATURE_NAMES_1H
 from skl2onnx import convert_sklearn
 from skl2onnx.common.data_types import FloatTensorType
 from sklearn.pipeline import Pipeline
-
-from colab_1h_features import FEATURE_NAMES_1H
 
 OPSET = 15
 

@@ -1,0 +1,41 @@
+name: Deploy BSJP/BPJS GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "pages/**"
+      - ".github/workflows/bsjp_bpjs_pages.yml"
+  workflow_dispatch:
+  # Aktifkan setelah model ONNX & data curated tersedia di release/storage privat:
+  # schedule:
+  #   - cron: "5 3 * * 1-5"   # 10:05 WIB (BPJS pagi)
+  #   - cron: "0 9 * * 1-5"   # 16:00 WIB (BSJP sore)
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: pages
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

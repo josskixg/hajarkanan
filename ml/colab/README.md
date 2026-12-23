@@ -2,37 +2,56 @@
 
 Script standalone [train_1h_colab.py](./train_1h_colab.py) melatih model multi-target untuk timeframe `1H` (~1,34 juta bar, 225 saham IDX) dengan konteks `4H` & `1D` bebas lookahead (di-shift 1 bar/hari selesai), lalu mengekspor model ONNX + golden parity vectors sesuai `CONTRACTS.md`.
 
-Modul pendamping yang wajib ada di folder yang sama: [colab_1h_features.py](./colab_1h_features.py) (fitur/label), [colab_1h_sim.py](./colab_1h_sim.py) (split purged + simulator), [colab_1h_export.py](./colab_1h_export.py) (export ONNX + parity).
+Modul pendamping yang wajib ada di folder yang sama:
+- [colab_1h_features.py](./colab_1h_features.py) (`54` fitur kausal + label `fixed`, `direction_net`, `atr_breakout`, `triple_barrier`)
+- [colab_1h_sim.py](./colab_1h_sim.py) (purged CV, audit akurasi/precision vs baseline, filter ARA & regime breadth, simulator fixed-capital)
+- [colab_1h_calibrate.py](./colab_1h_calibrate.py) (recency weighting, inner-fold Platt calibration, threshold selector, opsi LightGBM/XGBoost)
+- [colab_1h_candidates.py](./colab_1h_candidates.py) (registri kandidat classifier/ranker)
+- [colab_1h_export.py](./colab_1h_export.py) (export ONNX + verifikasi paritas)
 
 ## Langkah di Google Colab
 
-1. Upload bundle siap pakai `data/export/hajarkanan_1h_colab_bundle.zip` (`40,46 MB`) ke `/content/`, lalu extract:
+1. Upload bundle `data/export/hajarkanan_1h_colab_bundle.zip` (pastikan berisi 6 script Python terbaru di folder ini + `bars_1h.parquet`, `bars_4h.parquet`, `bars_daily.parquet`) ke `/content/`, lalu extract:
    ```python
    !unzip -q /content/hajarkanan_1h_colab_bundle.zip -d /content/hk_1h
    ```
-   Isi bundle: `train_1h_colab.py`, `colab_1h_features.py`, `colab_1h_sim.py`, `colab_1h_export.py`, `bars_1h.parquet` (`28,73 MB`), `bars_4h.parquet` (`9,69 MB`), `bars_daily.parquet` (`10,60 MB`), dan `CARA_PAKAI.txt`.
-   Alternatif manual: upload 3 file Parquet dan 4 file Python ke `/content/hk_1h/` (atau Google Drive `/content/drive/MyDrive/hajarkanan/curated/`).
-2. Jalankan di satu cell Colab:
+   (Atau upload ulang 6 file `.py` terbaru ke `/content/hk_1h/` untuk menimpa versi lama di bundle.)
+2. Install dependency (tambahkan `lightgbm xgboost` untuk kandidat boosting ekstra):
    ```python
-   !pip -q install numpy pandas pyarrow scikit-learn onnx onnxruntime skl2onnx
-   !python /content/hk_1h/train_1h_colab.py --data-dir /content/hk_1h --out-dir /content/out_1h --horizon 8 --breakout-thr 0.03 --folds 4
+   !pip -q install numpy pandas pyarrow scikit-learn onnx onnxruntime skl2onnx lightgbm xgboost
    ```
-3. Setelah selesai, Colab otomatis mengunduh `hajarkanan_1h_models_export.zip` berisi:
-   - `*.onnx` (classifier pemenang, ranker pemenang, dan `iforest_1h_anomaly_v1`)
-   - `*.golden.json` (25 vektor paritas numerik untuk cek `onnxruntime` di Go)
-   - `active_manifest_1h.json`
-   - `model_leaderboard_1h.json`
+3. Jalankan mode **triple-barrier + Platt calibration + ensemble + audit precision 80%**:
+   ```python
+   !python /content/hk_1h/train_1h_colab.py \
+     --data-dir /content/hk_1h \
+     --out-dir /content/out_1h \
+     --label-mode triple_barrier \
+     --horizon 14 --pt-mult 1.5 --sl-mult 1.0 \
+     --folds 4 --embargo 4 \
+     --half-life-days 365 \
+     --calibrate --use-extra-libs \
+     --target-precision 0.80 \
+     --min-prob 0.65 --breadth-min 0.45
+   ```
+4. Setelah selesai, Colab mengunduh `hajarkanan_1h_models_export.zip` berisi `*.onnx`, `*.golden.json`, `active_manifest_1h.json` (memuat parameter `calibration` Platt dan `recommended_min_prob`), dan `model_leaderboard_1h.json`.
 
-## Fitur & Simulator
+## Eksperimen Menuju Precision / Win-Rate Tinggi (Tanpa Leakage)
 
-- Fitur 1H: return multi-horizon, volatilitas (`vol_8b`, `vol_24b`, regime, ATR), geometri bar, RSI/MA, likuiditas, jam sesi, konteks `4H` dan `1D` (return, MA, volatilitas), konteks resmi harian `foreign_net/volume`, rasio `frequency`, rasio `value_idr`, serta rank cross-sectional dan breadth pasar. Semua konteks memakai bar/hari yang sudah selesai (tanpa lookahead).
-- Label: eksekusi di open bar berikutnya, keluar `horizon` bar kemudian (`fwd_exec_ret`), sehingga target sama dengan asumsi simulator.
-- Split CV: purged + embargo per timestamp, dengan purge `horizon + 1` bar.
-- Simulator: modal tetap Rp 1 miliar, periode non-overlap, top-5, bobot per posisi dibatasi `10%` dari `value_idr` bar masuk, biaya round-trip `0,60%` (`0,15%` beli + `0,25%` jual + slippage `0,1%` per sisi), metrik return/Sharpe/max drawdown/win rate/exposure.
+Akurasi mentah `>= 80%` di *setiap* bar saham likuid IDX hampir tidak realistis tanpa bias/leakage (atau jebakan kelas timpang, misalnya `MajBase=85%` ketika breakout hanya `15%`). Target yang jujur adalah **precision/win-rate tinggi pada sinyal terpilih** (`P >= thr`) dengan `AUC`, `PR-AUC`, dan `Sharpe` yang sehat:
+
+1. **Bandingkan `label-mode`**:
+   - `triple_barrier` (default baru): TP/SL berbasis ATR dari `open` bar `t+1`, menghindari model yang hanya mendeteksi saham volatil.
+   - `atr_breakout`: threshold adaptif per volatilitas emiten.
+   - `direction_net`: profit bersih `> 0.60%` setelah biaya round-trip.
+2. **Uji horizon lebih panjang** (`--horizon 14`, `21`, `28`) agar rasio return terhadap biaya `0.60%` membaik.
+3. **Gunakan `--calibrate` + `--min-prob`** (mis. `0.65`, `0.70`, `0.75`): ambil sinyal hanya saat probabilitas terkalibrasi tinggi, tahan kas sisanya.
+4. **Filter regime `--breadth-min`** (mis. `0.45` atau `0.50`): hindari entry long saat pasar BEI sedang selloff luas.
+5. **Cek kolom audit output**:
+   - Selalu bandingkan `Acc50` terhadap `MajBase` (akurasi tebakan kelas mayoritas).
+   - Cek `P>=0.70:<prec>(<n>)` dan `P>=0.80:<prec>(<n>)` serta `thr80=<nilai>|unreachable`.
 
 ## Catatan
 
-- `active_manifest_1h.json` dipisah sengaja agar tidak menimpa model `1D` (`active_manifest.json`) sebelum pipeline export fitur `1H` diaktifkan untuk Go backend.
-- Ubah `--horizon` (jumlah bar `1H`, default `8` bar ~ 1-2 hari bursa) dan `--breakout-thr` (default `0.03` = `+3%`) sesuai strategi.
-- Jangan anggap hasil backtest di Colab bebas bias: daftar 225 saham dipilih dari likuiditas saat ini (selection/survivorship bias). Simulator sudah memakai biaya dan cap partisipasi, tetapi asumsi fill penuh di open berikutnya tetap optimistis untuk saham tipis.
-- Contoh full run (225 saham, horizon `8`, 4 fold): AUC RF `0,6957`; return bersih RF `+365%` tetapi Sharpe `0,99` dan MDD `-62%`. Baca return total bersama Sharpe/MDD, bukan sendiri-sendiri.
+- `active_manifest_1h.json` dipisah sengaja agar tidak menimpa model `1D` (`active_manifest.json`).
+- Hasil backtest pada 225 saham likuid hari ini tetap mengandung selection/survivorship bias; perlakukan sebagai alat riset.
+- Jika `--use-extra-libs` dipakai, model `lightgbm`/`xgboost` masuk leaderboard dan evaluasi ensemble `ens_1h_top3_v1`, sementara auto-export ONNX tetap memilih pemenang pipeline `sklearn` agar selalu kompatibel dengan `skl2onnx`.

@@ -99,7 +99,9 @@ def test_scan_chunk_falls_back_from_failed_proxy_to_direct(
 
     class _Resp:
         status_code = 200
-        headers = {"content-type": "application/json"}
+
+        def __init__(self) -> None:
+            self.headers = {"content-type": "application/json"}
 
         def json(self) -> dict[str, Any]:
             return {"data": [{"s": "IDX:BBCA", "d": [1]}]}
