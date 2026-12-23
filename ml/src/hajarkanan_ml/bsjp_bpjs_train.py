@@ -8,10 +8,8 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from lightgbm import LGBMClassifier
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.metrics import average_precision_score, roc_auc_score
-from xgboost import XGBClassifier
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "colab"))
 from colab_1h_sim import purged_splits
@@ -23,6 +21,9 @@ FEE_SLIP = 0.006  # 0.40% broker + 0.20% slippage
 
 
 def _fit_pred_3(X_tr: np.ndarray, y_tr: np.ndarray, X_te: np.ndarray) -> np.ndarray:
+    from lightgbm import LGBMClassifier
+    from xgboost import XGBClassifier
+
     hgb = HistGradientBoostingClassifier(
         max_iter=160,
         max_depth=5,

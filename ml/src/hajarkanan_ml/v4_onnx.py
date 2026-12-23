@@ -10,15 +10,11 @@ from typing import Any
 import numpy as np
 import onnx
 import onnxruntime as ort
-from lightgbm import LGBMClassifier
-from onnxmltools.convert import convert_lightgbm, convert_xgboost
-from onnxmltools.convert.common.data_types import FloatTensorType as OnnxFloat
 from skl2onnx import convert_sklearn
 from skl2onnx.common.data_types import FloatTensorType
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.impute import SimpleImputer
 from sklearn.pipeline import Pipeline
-from xgboost import XGBClassifier
 
 PARITY_TOLERANCE = 1e-4
 
@@ -83,6 +79,10 @@ def export_v4_model_onnx(
         )
         ref_probs = pipe.predict_proba(X_s)[:, 1].astype(np.float64)
     elif kind == "lgb":
+        from lightgbm import LGBMClassifier
+        from onnxmltools.convert import convert_lightgbm
+        from onnxmltools.convert.common.data_types import FloatTensorType as OnnxFloat
+
         clf = LGBMClassifier(
             n_estimators=220,
             num_leaves=31,
@@ -105,6 +105,10 @@ def export_v4_model_onnx(
         )
         ref_probs = clf.predict_proba(X_s)[:, 1].astype(np.float64)
     elif kind == "xgb":
+        from onnxmltools.convert import convert_xgboost
+        from onnxmltools.convert.common.data_types import FloatTensorType as OnnxFloat
+        from xgboost import XGBClassifier
+
         clf = XGBClassifier(
             n_estimators=220,
             max_depth=5,

@@ -97,12 +97,21 @@ def test_v4_features_strictly_causal() -> None:
 
 
 def test_v4_onnx_export_parity_all_kinds(tmp_path: Path) -> None:
+    import importlib.util
+
     rng = np.random.default_rng(42)
     X = rng.normal(size=(400, 8)).astype(np.float32)
     y = ((X[:, 0] + 0.5 * X[:, 1]) > 0).astype(np.int8)
     X[0, 2] = np.nan
     cols = [f"f{i}" for i in range(8)]
-    for kind in ("hgb", "lgb", "xgb"):
+    kinds = ["hgb"]
+    has_ot = importlib.util.find_spec("onnxmltools") is not None
+    if has_ot and importlib.util.find_spec("lightgbm") is not None:
+        kinds.append("lgb")
+    if has_ot and importlib.util.find_spec("xgboost") is not None:
+        kinds.append("xgb")
+
+    for kind in kinds:
         meta = export_v4_model_onnx(
             model_id=f"test_{kind}",
             kind=kind,
