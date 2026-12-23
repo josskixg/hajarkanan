@@ -1,58 +1,44 @@
 (function () {
   "use strict";
 
-  const rp = n => "Rp " + Math.round(n || 0).toLocaleString("id-ID");
-  const pxFmt = n => Number.isFinite(n) ? Math.round(n).toLocaleString("id-ID") : "-";
-  const pct = (v, mult = 100) => v == null ? "-" : ((v * mult) >= 0 ? "+" : "") + (v * mult).toFixed(2) + "%";
+  const U = window.HKUtils;
+  const OV = window.HKViewsOverview;
+  const AN = window.HKViewsAnalysis;
 
-  function tickSize(p) {
-    if (p < 200) return 1;
-    if (p < 500) return 2;
-    if (p < 2000) return 5;
-    if (p < 5000) return 10;
-    return 25;
-  }
+  let DATA = null;
+  let CANDLES = {};
+  let POOL = { byStrat: {}, all: [], uniqueCount: 0 };
 
-  function roundTick(p, mode) {
-    if (!Number.isFinite(p) || p <= 0) return 1;
-    const t = tickSize(p);
-    let r = mode === "down" ? Math.floor(p / t + 1e-9) * t : mode === "up" ? Math.ceil(p / t - 1e-9) * t : Math.round(p / t) * t;
-    if (r <= 0) return 1;
-    const nt = tickSize(r);
-    if (r % nt !== 0) r = mode === "down" ? Math.floor(r / nt) * nt : mode === "up" ? Math.ceil(r / nt) * nt : Math.round(r / nt) * nt;
-    return r;
-  }
-
-  function araArb(prev) {
-    const band = prev <= 200 ? 0.35 : prev <= 5000 ? 0.25 : 0.20;
-    return [roundTick(Math.max(1, prev * (1 - band)), "up"), roundTick(prev * (1 + band), "down")];
-  }
-
-  let DATA = null, CANDLES = {};
-  let state = { strat: "bsjp_idx_09", symbol: "", tf: "1d", mode: "auto", entry: 0, sl: 0, tp1: 0, tp2: 0, cap: 3000000, buyFee: 0.15, sellFee: 0.25, overridePick: null };
+  const state = {
+    tab: "screener",
+    heroKey: "bsjp_idx_c2c_top1",
+    scrStrat: "all",
+    scrQuery: "",
+    scrEdge: "-1",
+    scrTier: "all",
+    scrAfford: false,
+    scrDedup: false,
+    scrSort: "edge",
+    scrSortDir: "desc",
+    scrCap: 3000000,
+    monthRule: "top3_all",
+    strat: "bsjp_idx_09",
+    symbol: "",
+    tf: "1d",
+    mode: "auto",
+    entry: 0,
+    sl: 0,
+    tp1: 0,
+    tp2: 0,
+    cap: 3000000,
+    buyFee: 0.15,
+    sellFee: 0.25,
+    railQuery: "",
+  };
 
   function currentPick() {
-    if (state.overridePick && state.overridePick.symbol === state.symbol) return state.overridePick;
-    const rows = ((DATA.picks || {})[state.strat]) || [];
+    const rows = POOL.byStrat[state.strat] || [];
     return rows.find(r => r.symbol === state.symbol) || rows[0] || null;
-  }
-
-  function selectSymbol(strat, sym, switchTabChart, customPick) {
-    state.strat = strat;
-    document.getElementById("chart-strat").value = strat;
-    const rows = ((DATA.picks || {})[strat]) || [];
-    const pick = customPick || rows.find(r => r.symbol === sym) || rows[0];
-    if (!pick) return;
-    state.overridePick = customPick || null;
-    state.symbol = pick.symbol;
-    const tp = pick.trade_plan || {};
-    state.entry = tp.entry_at || roundTick(pick.ref_price, "nearest");
-    state.sl = tp.stop_loss || roundTick(state.entry * 0.97, "down");
-    state.tp1 = tp.tp1 || roundTick(state.entry * 1.045, "up");
-    state.tp2 = tp.tp2 || roundTick(state.entry * 1.075, "up");
-    syncInputs();
-    renderChartView();
-    if (switchTabChart) switchTab("chart");
   }
 
   function syncInputs() {
@@ -65,206 +51,215 @@
     document.getElementById("inp-sfee").value = state.sellFee;
   }
 
-  function computeMetrics() {
-    const bf = Math.max(0, state.buyFee / 100);
-    const sf = Math.max(0, state.sellFee / 100);
-    const entry = Math.max(1, state.entry);
-    const bep = roundTick((entry * (1 + bf)) / Math.max(1e-6, 1 - sf), "up");
-    const [arb, ara] = araArb(entry);
-    const lotCost = entry * 100 * (1 + bf);
-    const lots = lotCost > 0 ? Math.floor(state.cap / lotCost) : 0;
-    const shares = lots * 100;
-    const cost = shares * entry * (1 + bf);
-    const leftover = state.cap - cost;
-    const pnl = px => shares * px * (1 - sf) - cost;
-    const netRet = px => ((px * (1 - sf)) / (entry * (1 + bf))) - 1;
-    const rSl = netRet(state.sl), rTp1 = netRet(state.tp1), rTp2 = netRet(state.tp2);
-    const denom = Math.abs(Math.min(-1e-6, rSl));
-    return {
-      entry, bep, arb, ara, tick: tickSize(entry), lots, shares, cost, leftover,
-      slPnl: pnl(state.sl), tp1Pnl: pnl(state.tp1), tp2Pnl: pnl(state.tp2),
-      slNet: rSl, tp1Net: rTp1, tp2Net: rTp2,
-      rr1: rTp1 > 0 ? (rTp1 / denom) : 0, rr2: rTp2 > 0 ? (rTp2 / denom) : 0,
-    };
+  function selectSymbol(strat, sym, goChart) {
+    state.strat = strat;
+    document.getElementById("chart-strat").value = strat;
+    const rows = POOL.byStrat[strat] || [];
+    const pick = rows.find(r => r.symbol === sym) || rows[0];
+    if (!pick) return;
+    state.symbol = pick.symbol;
+    const tp = pick.trade_plan || {};
+    state.entry = tp.entry_at || U.roundTick(pick.ref_price, "nearest");
+    state.sl = tp.stop_loss || U.roundTick(state.entry * 0.97, "down");
+    state.tp1 = tp.tp1 || U.roundTick(state.entry * 1.045, "up");
+    state.tp2 = tp.tp2 || U.roundTick(state.entry * 1.075, "up");
+    syncInputs();
+    if (goChart) {
+      switchTab("chart");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } else {
+      renderChartView();
+    }
   }
 
   function renderChartView() {
     const pick = currentPick();
     const sym = state.symbol || (pick ? pick.symbol : "");
-    const m = computeMetrics();
-    const rows = ((DATA.picks || {})[state.strat]) || [];
+    const m = U.calcPlan(state.entry, state.sl, state.tp1, state.tp2, state.cap, state.buyFee, state.sellFee);
+    const rows = POOL.byStrat[state.strat] || [];
 
     document.getElementById("sym-banner").innerHTML = pick ? `
-      <span class="sym-code">${sym}</span>
-      <span class="sym-px mono">Rp ${pxFmt(pick.ref_price)}</span>
-      <span class="badge ok">P_up ${(pick.p_up * 100).toFixed(1)}%</span>
-      <span class="badge bad">P_dn ${(pick.p_dn * 100).toFixed(1)}%</span>
-      <span class="badge ${pick.edge >= 0.2 ? "ok" : "warn"}">Edge ${pick.edge >= 0 ? "+" : ""}${pick.edge.toFixed(4)}</span>
-      <span class="badge">${pick.is_fca_causal ? "FCA BLOCKED" : "Reguler OK"}</span>
-      <span class="muted">Tanggal sinyal: ${pick.date} | Val: ${(pick.ref_value_idr / 1e9).toFixed(2)}B | ATR-14: ${(pick.trade_plan || {}).atr_14 ?? "-"}</span>
-    ` : '<span class="muted">Pilih emiten untuk melihat chart</span>';
+      <span class="sym-banner-code">${sym}</span>
+      <span class="sym-banner-px">Rp ${U.pxFmt(pick.ref_price)}</span>
+      <span class="badge ${pick.tier.cls}">${pick.tier.label}</span>
+      <span class="badge gain no-dot">P_up ${(pick.p_up * 100).toFixed(1)}%</span>
+      <span class="badge loss no-dot">P_dn ${(pick.p_dn * 100).toFixed(1)}%</span>
+      <span class="badge ${pick.edge >= 0.1 ? "gain" : "amber"} no-dot">Edge ${pick.edge >= 0 ? "+" : ""}${pick.edge.toFixed(4)}</span>
+      <span class="mute" style="font-size:11.5px">Tgl ${pick.date}${pick.ref_value_idr > 0 ? " | Val " + (pick.ref_value_idr / 1e9).toFixed(2) + "M" : ""} | ATR-14: ${(pick.trade_plan || {}).atr_14 ?? "-"}</span>
+    ` : '<span class="mute">Pilih emiten untuk melihat chart</span>';
 
     const tvLink = document.getElementById("tv-ext-link");
     tvLink.href = `https://www.tradingview.com/chart/?symbol=IDX%3A${encodeURIComponent(sym)}`;
-    tvLink.textContent = `Buka IDX:${sym} di TV`;
+    tvLink.textContent = `Buka IDX:${sym}`;
 
     const cObj = CANDLES[sym] || { "1d": [], "1h": [] };
-    const bars = cObj[state.tf] || [];
     window.HKChart.render({
-      mode: state.mode, bars, symbol: sym, tf: state.tf,
-      levels: { entry: m.entry, bep: m.bep, sl: state.sl, tp1: state.tp1, tp2: state.tp2 },
+      mode: state.mode,
+      bars: cObj[state.tf] || [],
+      symbol: sym,
+      tf: state.tf,
+      levels: { entry: m.entry, bep: m.bep, sl: m.sl, tp1: m.tp1, tp2: m.tp2 },
     });
 
     document.getElementById("legend-row").innerHTML = `
-      <span class="lg mono"><i class="dot" style="background:var(--ok-hi)"></i>TP2 ${pxFmt(state.tp2)} (${pct(m.tp2Net, 100)})</span>
-      <span class="lg mono"><i class="dot" style="background:var(--ok)"></i>TP1 ${pxFmt(state.tp1)} (${pct(m.tp1Net, 100)})</span>
-      <span class="lg mono"><i class="dot" style="background:var(--warn)"></i>BEP ${pxFmt(m.bep)}</span>
-      <span class="lg mono"><i class="dot" style="background:var(--blue)"></i>ENTRY ${pxFmt(m.entry)}</span>
-      <span class="lg mono"><i class="dot" style="background:var(--bad)"></i>SL ${pxFmt(state.sl)} (${pct(m.slNet, 100)})</span>
-      <span class="lg mono muted">Tick: ${m.tick} | ARB ${pxFmt(m.arb)} - ARA ${pxFmt(m.ara)}</span>
+      <span class="lg mono"><i class="dot" style="background:var(--gain-hi)"></i>TP2 ${U.pxFmt(m.tp2)} (${U.pct(m.tp2Net)})</span>
+      <span class="lg mono"><i class="dot" style="background:var(--gain)"></i>TP1 ${U.pxFmt(m.tp1)} (${U.pct(m.tp1Net)})</span>
+      <span class="lg mono"><i class="dot" style="background:var(--amber)"></i>BEP ${U.pxFmt(m.bep)}</span>
+      <span class="lg mono"><i class="dot" style="background:var(--accent)"></i>ENTRY ${U.pxFmt(m.entry)}</span>
+      <span class="lg mono"><i class="dot" style="background:var(--loss)"></i>SL ${U.pxFmt(m.sl)} (${U.pct(m.slNet)})</span>
+      <span class="lg mono mute">Tick ${m.tick} | ARB ${U.pxFmt(m.arb)} - ARA ${U.pxFmt(m.ara)}</span>
+    `;
+
+    const riskSpan = Math.max(0.1, Math.abs(m.slNet * 100));
+    const r1Span = Math.max(0, m.tp1Net * 100);
+    const r2Span = Math.max(0, (m.tp2Net - m.tp1Net) * 100);
+    const totalSpan = Math.max(1, riskSpan + r1Span + r2Span);
+    document.getElementById("rr-meter").innerHTML = `
+      <div class="rr-meter-labels">
+        <span class="loss">Risk ${U.pct(m.slNet)}</span>
+        <span class="accent mono">R:R 1:${m.rr1.toFixed(2)} / 1:${m.rr2.toFixed(2)}</span>
+        <span class="gain">TP2 ${U.pct(m.tp2Net)}</span>
+      </div>
+      <div class="rr-bar">
+        <div class="rr-sl" style="width:${((riskSpan / totalSpan) * 100).toFixed(1)}%"></div>
+        <div class="rr-tp1" style="width:${((r1Span / totalSpan) * 100).toFixed(1)}%"></div>
+        <div class="rr-tp2" style="width:${((r2Span / totalSpan) * 100).toFixed(1)}%"></div>
+      </div>
     `;
 
     document.getElementById("calc-summary").innerHTML = `
-      <div class="kv"><span class="k">Lot / Lembar</span><span class="mono"><b>${m.lots} lot</b> (${m.shares.toLocaleString("id-ID")} lbr)</span></div>
-      <div class="kv"><span class="k">Biaya Beli / Sisa</span><span class="mono">${rp(m.cost)} / ${rp(m.leftover)}</span></div>
-      <div class="kv"><span class="k">BEP (+fee RT)</span><span class="mono warn">Rp ${pxFmt(m.bep)}</span></div>
-      <div class="kv"><span class="k">Risk @ SL</span><span class="mono bad">${rp(m.slPnl)} (${pct(m.slNet, 100)})</span></div>
-      <div class="kv"><span class="k">Target @ TP1</span><span class="mono ok">${rp(m.tp1Pnl)} (${pct(m.tp1Net, 100)})</span></div>
-      <div class="kv"><span class="k">Target @ TP2</span><span class="mono ok">${rp(m.tp2Pnl)} (${pct(m.tp2Net, 100)})</span></div>
-      <div class="kv"><span class="k">R:R Net (TP1 / TP2)</span><span class="mono blue"><b>1:${m.rr1.toFixed(2)}</b> / 1:${m.rr2.toFixed(2)}</span></div>
-      <div class="kv"><span class="k">Batas BEI (ARB/ARA)</span><span class="mono">${pxFmt(m.arb)} / ${pxFmt(m.ara)}</span></div>
+      <div class="kv"><span class="k">Alokasi Lot / Lbr</span><span class="mono"><b>${m.lots} lot</b> (${m.shares.toLocaleString("id-ID")} lbr)</span></div>
+      <div class="kv"><span class="k">Biaya Beli / Sisa</span><span class="mono">${U.rp(m.cost)} / ${U.rp(m.leftover)}</span></div>
+      <div class="kv"><span class="k">BEP (+fee RT)</span><span class="mono amber">Rp ${U.pxFmt(m.bep)}</span></div>
+      <div class="kv"><span class="k">Risiko @ SL</span><span class="mono loss"><b>${U.rpSigned(m.slPnl)}</b> (${U.pct(m.slNet)})</span></div>
+      <div class="kv"><span class="k">Potensi @ TP1</span><span class="mono gain"><b>${U.rpSigned(m.tp1Pnl)}</b> (${U.pct(m.tp1Net)})</span></div>
+      <div class="kv"><span class="k">Potensi @ TP2</span><span class="mono gain"><b>${U.rpSigned(m.tp2Pnl)}</b> (${U.pct(m.tp2Net)})</span></div>
+      <div class="kv"><span class="k">Tick / ARB - ARA</span><span class="mono">${m.tick} | ${U.pxFmt(m.arb)} - ${U.pxFmt(m.ara)}</span></div>
     `;
 
-    document.getElementById("rail-tbody").innerHTML = rows.map(r => {
+    const rq = state.railQuery.trim().toUpperCase();
+    const filtered = rows.filter(r => !rq || r.symbol.includes(rq));
+    document.getElementById("rail-title").textContent = `${U.STRAT_META[state.strat].name} (${filtered.length}/${rows.length})`;
+    document.getElementById("rail-tbody").innerHTML = filtered.map(r => {
       const tp = r.trade_plan || {};
+      const rm = U.calcPlan(tp.entry_at || r.ref_price, tp.stop_loss, tp.tp1, tp.tp2, state.cap, state.buyFee, state.sellFee);
       return `<tr class="click-row ${r.symbol === sym ? "sel-row" : ""}" data-sym="${r.symbol}">
         <td><b>${r.symbol}</b></td>
-        <td class="num">${pxFmt(tp.entry_at || r.ref_price)}</td>
-        <td class="num bad">${pxFmt(tp.stop_loss)}</td>
-        <td class="num ok">${pxFmt(tp.tp1)}</td>
+        <td class="num">${U.pxFmt(rm.entry)}</td>
+        <td class="num gain">${U.pct(rm.tp1Net)}</td>
+        <td class="num accent">1:${rm.rr1.toFixed(1)}</td>
         <td class="num">${r.edge >= 0 ? "+" : ""}${r.edge.toFixed(3)}</td>
       </tr>`;
     }).join("");
-    document.querySelectorAll("#rail-tbody tr").forEach(tr => tr.addEventListener("click", () => selectSymbol(state.strat, tr.dataset.sym, false)));
-  }
-
-  function renderMultiTab() {
-    const ms = document.getElementById("multi-strat").value;
-    const grid = (((DATA.sim_3m_multi || {}).results) || {})[ms] || {};
-    const order = ["k1", "k3", "k5", "k10", "k15", "k20", "k30", "all_e05", "all_e10", "all_pos"];
-    document.getElementById("multi-tbody").innerHTML = order.filter(k => grid[k]).map(k => {
-      const r4 = grid[k].rolling_04, r6 = grid[k].rolling_06;
-      return `<tr>
-        <td><b>${k}</b></td>
-        <td class="num">${r4.avg_emiten_per_day}</td>
-        <td class="num">${r4.unique_emiten}</td>
-        <td class="num">${r4.trades_filled}</td>
-        <td class="num">${r4.win_rate_pct ?? "-"}%</td>
-        <td class="num bad">${r4.max_dd_pct}%</td>
-        <td class="num ${r4.return_pct >= 0 ? "ok" : "bad"}">${rp(r4.end_equity_idr)} (${r4.return_pct >= 0 ? "+" : ""}${r4.return_pct}%)</td>
-        <td class="num ${r6.return_pct >= 0 ? "ok" : "bad"}">${r6.return_pct >= 0 ? "+" : ""}${r6.return_pct}%</td>
-      </tr>`;
-    }).join("");
-
-    const liveStrat = (((DATA.sim_3m_multi || {}).live_2026_12_21) || {})[ms] || {};
-    const bkSel = document.getElementById("multi-basket");
-    const keys = Object.keys(liveStrat);
-    if (!keys.includes(bkSel.value)) bkSel.innerHTML = keys.map(k => `<option value="${k}">${k}</option>`).join("");
-    const bk = liveStrat[bkSel.value] || { orders: [] };
-    document.getElementById("basket-meta").textContent = `${bk.n_emiten || 0} emiten | Dipakai ${rp(bk.used_idr)} | Sisa ${rp(bk.leftover_idr)} | Skip ${bk.skipped || 0}`;
-    document.getElementById("basket-tbody").innerHTML = (bk.orders || []).map(o => `<tr class="click-row" data-sym="${o.symbol}">
-      <td><b>${o.symbol}</b></td><td class="num">${o.lots}</td>
-      <td class="num">${pxFmt(o.entry_at || o.price)}</td>
-      <td class="num bad">${pxFmt(o.stop_loss)}</td>
-      <td class="num ok">${pxFmt(o.tp1)}</td>
-      <td class="num ok">${pxFmt(o.tp2)}</td>
-      <td class="num">${rp(o.total_cost_idr)}</td>
-      <td class="num">${o.edge >= 0 ? "+" : ""}${Number(o.edge).toFixed(3)}</td>
-    </tr>`).join("");
-    document.querySelectorAll("#basket-tbody tr").forEach(tr => tr.addEventListener("click", () => {
-      const sym = tr.dataset.sym;
-      const ord = (bk.orders || []).find(o => o.symbol === sym);
-      if (!ord) return;
-      const inTop = ((DATA.picks || {})[ms] || []).find(r => r.symbol === sym);
-      if (inTop) {
-        selectSymbol(ms, sym, true);
-      } else {
-        const atrInfo = ((DATA.atr_map || {})[sym]) || {};
-        selectSymbol(ms, sym, true, {
-          symbol: sym, date: ((DATA.meta || {})[ms] || {}).live_date || "-",
-          ref_price: ord.price, ref_value_idr: 0,
-          p_up: ord.p_up || 0, p_dn: ord.p_dn || 0, edge: ord.edge || 0,
-          is_fca_causal: false,
-          trade_plan: { entry_at: ord.entry_at || ord.price, stop_loss: ord.stop_loss, tp1: ord.tp1, tp2: ord.tp2, atr_14: atrInfo.atr_14 ?? null },
-        });
-      }
-    }));
-
-    const plans = (DATA.sim_3m || {}).plans || {};
-    const psel = document.getElementById("plan-sel");
-    if (!psel.options.length) psel.innerHTML = Object.keys(plans).map(k => `<option value="${k}">${plans[k].title}</option>`).join("");
-    const p = plans[psel.value];
-    if (p) {
-      const r = p.rolling_04;
-      document.getElementById("plan-summary").textContent = `Rolling 0.40%: ${rp(r.start_capital_idr)} -> ${rp(r.end_equity_idr)} (${r.return_pct >= 0 ? "+" : ""}${r.return_pct.toFixed(2)}%) | Win ${r.win_rate_pct ?? "-"}% (${r.trades_won}/${r.trades_filled})`;
-      document.getElementById("plan-tbody").innerHTML = r.daily_log.map(d => {
-        const txt = d.orders.length ? d.orders.map(o => o.lots > 0 ? `${o.symbol}(${o.lots}l@${o.price})` : `${o.symbol}(skip)`).join(", ") : "cash";
-        return `<tr><td>${d.date}</td><td>${txt}</td><td class="num">${rp(d.used_idr)}</td><td class="num ${d.pnl_idr >= 0 ? "ok" : "bad"}">${rp(d.pnl_idr)}</td><td class="num">${rp(d.end_equity_idr)}</td></tr>`;
-      }).join("");
-    }
-    document.getElementById("t2-note").textContent = (DATA.sim_3m || {}).t2_note || "";
-  }
-
-  function renderLiveTab() {
-    const st = document.getElementById("live-st").value;
-    const q = document.getElementById("live-q").value.trim().toUpperCase();
-    const meta = (DATA.meta || {})[st] || {};
-    document.getElementById("live-meta").textContent = `Date: ${meta.live_date || "-"} | FCA blocked: ${meta.fca_blocked ?? 0} | Actionable: ${meta.actionable ?? 0}`;
-    const rows = ((DATA.picks || {})[st] || []).filter(r => !q || r.symbol.includes(q));
-    document.getElementById("live-tbody").innerHTML = rows.map((r, i) => {
-      const tp = r.trade_plan || {};
-      return `<tr class="click-row" data-sym="${r.symbol}">
-        <td>${i + 1}</td><td><b>${r.symbol}</b></td>
-        <td class="num">${pxFmt(tp.entry_at || r.ref_price)}</td>
-        <td class="num bad">${pxFmt(tp.stop_loss)}</td>
-        <td class="num ok">${pxFmt(tp.tp1)}</td>
-        <td class="num ok">${pxFmt(tp.tp2)}</td>
-        <td class="num blue">1:${tp.rr_net_tp1 ?? "-"}</td>
-        <td class="num">${(r.p_up * 100).toFixed(1)}%</td>
-        <td class="num">${(r.p_dn * 100).toFixed(1)}%</td>
-        <td class="num ${r.edge >= 0.2 ? "ok" : ""}">${r.edge >= 0 ? "+" : ""}${r.edge.toFixed(4)}</td>
-      </tr>`;
-    }).join("");
-    document.querySelectorAll("#live-tbody tr").forEach(tr => tr.addEventListener("click", () => selectSymbol(st, tr.dataset.sym, true)));
-  }
-
-  function renderPerfTab() {
-    const pairs = [["bsjp_idx_09", "top3_edge_020"], ["bsjp_idx_09", "top2_all_days"], ["bsjp_idx_c2c", "top1_all_days"], ["bsjp_idx_c2c", "top3_all_days"], ["bpjs_clean_16", "top2_all_days"], ["bpjs_clean_16", "top3_edge_025"]];
-    document.getElementById("perf-tbody").innerHTML = pairs.map(([s, r]) => {
-      const obj = (DATA.strategies || {})[s];
-      if (!obj) return "";
-      const ev = obj.daily_eval[r] || {};
-      const nov = (((obj.monthly_2026 || {})["2026-11"] || {}).top3_all || {}).cum_04;
-      return `<tr><td><b>${s}</b></td><td>${r}</td><td class="num">${ev.avg_trades_mo ?? "-"}</td><td class="num">${obj.classification.up_auc}/${obj.classification.dn_auc}</td><td class="num ${(ev.ev_04 || 0) >= 0 ? "ok" : "bad"}">${pct(ev.ev_04)}</td><td class="num">${ev.pf_04 ?? "-"}</td><td class="num ${(ev.ev_06 || 0) >= 0 ? "ok" : "bad"}">${pct(ev.ev_06)}</td><td class="num">${nov == null ? "-" : pct(nov)}</td></tr>`;
-    }).join("");
-    const s = (DATA.ledger || {}).summary || {};
-    document.getElementById("led-summary").textContent = `Total: ${s.total_signals ?? 0} | Open: ${s.open_trades ?? 0} | Closed: ${s.closed_trades ?? 0} | PF: ${s.profit_factor ?? "-"} | dayWR: ${s.day_equal_win_rate == null ? "-" : pct(s.day_equal_win_rate)}`;
-    document.getElementById("led-tbody").innerHTML = ((DATA.ledger || {}).entries || []).map(e => `<tr><td>${e.timeframe}</td><td>${e.signal_ts}</td><td><b>${e.symbol}</b></td><td class="num">${pxFmt(e.signal_price)}</td><td class="num">${e.edge == null ? "-" : Number(e.edge).toFixed(4)}</td><td>${e.status}</td><td class="num">${e.net_ret == null ? "-" : pct(e.net_ret)}</td></tr>`).join("") || '<tr><td colspan="7" class="muted">Belum ada posisi tercatat.</td></tr>';
+    document.querySelectorAll("#rail-tbody tr").forEach(tr => {
+      tr.addEventListener("click", () => selectSymbol(state.strat, tr.dataset.sym, false));
+    });
   }
 
   function switchTab(t) {
-    document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.tab === t));
-    document.querySelectorAll(".panel").forEach(p => p.classList.toggle("hidden", p.id !== "tab-" + t));
-    if (t === "chart") setTimeout(() => window.HKChart.resize(), 40);
+    state.tab = t;
+    document.querySelectorAll(".nav-tab").forEach(b => {
+      const on = b.dataset.tab === t;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    ["screener", "chart", "multi", "perf"].forEach(id => {
+      document.getElementById("tab-" + id).classList.toggle("hidden", id !== t);
+    });
+    if (t === "chart") setTimeout(() => { renderChartView(); window.HKChart.resize(); }, 30);
+    if (t === "screener") setTimeout(() => OV.renderOverviewCharts(DATA, state.monthRule), 30);
+    if (t === "multi") setTimeout(() => AN.renderMultiTab(DATA, state, (s, sym) => selectSymbol(s, sym, true)), 30);
+    if (t === "perf") AN.renderPerfTab(DATA);
+  }
+
+  function exportCsv() {
+    const rows = window.__HK_LAST_SCR_ROWS__ || [];
+    const headers = ["symbol", "strategy", "status", "date", "entry", "sl", "sl_net_pct", "tp1", "tp1_net_pct", "tp2", "tp2_net_pct", "lots", "potensi_tp1_idr", "risiko_sl_idr", "rr_net_tp1", "p_up", "p_dn", "edge"];
+    const dataRows = rows.map(({ r, m }) => [
+      r.symbol, r.strategy, r.tier.label, r.date, m.entry, m.sl, (m.slNet * 100).toFixed(2),
+      m.tp1, (m.tp1Net * 100).toFixed(2), m.tp2, (m.tp2Net * 100).toFixed(2),
+      m.lots, Math.round(m.tp1Pnl), Math.round(m.slPnl), m.rr1.toFixed(2), r.p_up, r.p_dn, r.edge,
+    ]);
+    U.downloadCsv(`hajarkanan_screener_${state.scrStrat}.csv`, headers, dataRows);
+  }
+
+  function selectHero(heroKey, strat) {
+    state.heroKey = heroKey;
+    if (strat) state.scrStrat = strat;
+    OV.renderHero(DATA, POOL, state, selectHero);
+    OV.renderScreener(DATA, POOL, state, (s, sym) => selectSymbol(s, sym, true));
   }
 
   function bindEvents() {
-    document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+    document.querySelectorAll(".nav-tab").forEach(b => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+
     document.getElementById("theme-btn").addEventListener("click", () => {
-      const cur = document.documentElement.getAttribute("data-theme");
-      document.documentElement.setAttribute("data-theme", cur === "light" ? "dark" : "light");
-      renderChartView();
+      const next = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
+      document.documentElement.setAttribute("data-theme", next);
+      document.getElementById("theme-btn").textContent = next === "light" ? "Tema Gelap" : "Tema Terang";
+      OV.renderHero(DATA, POOL, state, selectHero);
+      if (state.tab === "screener") OV.renderOverviewCharts(DATA, state.monthRule);
+      if (state.tab === "chart") renderChartView();
+      if (state.tab === "multi") AN.renderMultiTab(DATA, state, (s, sym) => selectSymbol(s, sym, true));
     });
+
+    document.querySelectorAll("#hero-series-pills .pill").forEach(b => {
+      b.addEventListener("click", () => selectHero(b.dataset.hero, null));
+    });
+
+    document.getElementById("scr-cap").value = state.scrCap;
+    document.getElementById("scr-cap").addEventListener("input", e => {
+      const v = parseFloat(e.target.value);
+      if (Number.isFinite(v) && v >= 10000) {
+        state.scrCap = v;
+        OV.renderScreener(DATA, POOL, state, (s, sym) => selectSymbol(s, sym, true));
+      }
+    });
+    document.getElementById("scr-q").addEventListener("input", e => {
+      state.scrQuery = e.target.value;
+      OV.renderScreener(DATA, POOL, state, (s, sym) => selectSymbol(s, sym, true));
+    });
+    document.getElementById("scr-edge").addEventListener("change", e => {
+      state.scrEdge = e.target.value;
+      OV.renderScreener(DATA, POOL, state, (s, sym) => selectSymbol(s, sym, true));
+    });
+    document.getElementById("scr-tier").addEventListener("change", e => {
+      state.scrTier = e.target.value;
+      OV.renderScreener(DATA, POOL, state, (s, sym) => selectSymbol(s, sym, true));
+    });
+    document.getElementById("scr-afford").addEventListener("click", e => {
+      state.scrAfford = !state.scrAfford;
+      e.currentTarget.classList.toggle("active", state.scrAfford);
+      e.currentTarget.setAttribute("aria-pressed", String(state.scrAfford));
+      OV.renderScreener(DATA, POOL, state, (s, sym) => selectSymbol(s, sym, true));
+    });
+    document.getElementById("scr-dedup").addEventListener("click", e => {
+      state.scrDedup = !state.scrDedup;
+      e.currentTarget.classList.toggle("active", state.scrDedup);
+      e.currentTarget.setAttribute("aria-pressed", String(state.scrDedup));
+      OV.renderScreener(DATA, POOL, state, (s, sym) => selectSymbol(s, sym, true));
+    });
+    document.getElementById("scr-expand").addEventListener("click", e => {
+      const wrap = document.getElementById("scr-table-wrap");
+      const open = wrap.classList.toggle("expanded");
+      e.currentTarget.classList.toggle("active", open);
+      e.currentTarget.setAttribute("aria-pressed", String(open));
+      e.currentTarget.textContent = open ? "Ringkas Tinggi" : "Buka Semua Baris";
+    });
+    document.getElementById("scr-csv").addEventListener("click", exportCsv);
+    document.querySelectorAll("#scr-thead-row th.sortable").forEach(th => {
+      th.addEventListener("click", () => {
+        const key = th.dataset.sort;
+        if (state.scrSort === key) state.scrSortDir = state.scrSortDir === "desc" ? "asc" : "desc";
+        else { state.scrSort = key; state.scrSortDir = key === "symbol" ? "asc" : "desc"; }
+        OV.renderScreener(DATA, POOL, state, (s, sym) => selectSymbol(s, sym, true));
+      });
+    });
+    document.getElementById("ov-month-rule").addEventListener("change", e => {
+      state.monthRule = e.target.value;
+      OV.renderOverviewCharts(DATA, state.monthRule);
+    });
+
     document.getElementById("chart-strat").addEventListener("change", e => selectSymbol(e.target.value, "", false));
     document.querySelectorAll("[data-tf]").forEach(b => b.addEventListener("click", () => {
       state.tf = b.dataset.tf;
@@ -276,6 +271,11 @@
       document.querySelectorAll("[data-mode]").forEach(x => x.classList.toggle("active", x === b));
       renderChartView();
     }));
+    document.querySelectorAll("[data-cap]").forEach(b => b.addEventListener("click", () => {
+      state.cap = Number(b.dataset.cap);
+      syncInputs();
+      renderChartView();
+    }));
     const bindNum = (id, key) => document.getElementById(id).addEventListener("input", e => {
       const v = parseFloat(e.target.value);
       if (Number.isFinite(v) && v >= 0) { state[key] = v; renderChartView(); }
@@ -283,25 +283,76 @@
     bindNum("inp-cap", "cap"); bindNum("inp-entry", "entry"); bindNum("inp-sl", "sl");
     bindNum("inp-tp1", "tp1"); bindNum("inp-tp2", "tp2"); bindNum("inp-bfee", "buyFee"); bindNum("inp-sfee", "sellFee");
     document.getElementById("reset-atr").addEventListener("click", () => selectSymbol(state.strat, state.symbol, false));
-    document.getElementById("multi-strat").addEventListener("change", () => { document.getElementById("multi-basket").innerHTML = ""; renderMultiTab(); });
-    document.getElementById("multi-basket").addEventListener("change", renderMultiTab);
-    document.getElementById("plan-sel").addEventListener("change", renderMultiTab);
-    document.getElementById("live-st").addEventListener("change", renderLiveTab);
-    document.getElementById("live-q").addEventListener("input", renderLiveTab);
+    document.getElementById("copy-plan").addEventListener("click", e => {
+      const m = U.calcPlan(state.entry, state.sl, state.tp1, state.tp2, state.cap, state.buyFee, state.sellFee);
+      const txt = `${state.symbol} (${U.STRAT_META[state.strat].name}) | Modal ${U.rp(state.cap)} (${m.lots} lot)\nEntry: ${U.pxFmt(m.entry)} | BEP: ${U.pxFmt(m.bep)} | SL: ${U.pxFmt(m.sl)} (${U.rpSigned(m.slPnl)}, ${U.pct(m.slNet)})\nTP1: ${U.pxFmt(m.tp1)} (${U.rpSigned(m.tp1Pnl)}, ${U.pct(m.tp1Net)}) | TP2: ${U.pxFmt(m.tp2)} (${U.rpSigned(m.tp2Pnl)}, ${U.pct(m.tp2Net)}) | R:R 1:${m.rr1.toFixed(2)}`;
+      U.copyText(txt, e.currentTarget);
+    });
+    document.getElementById("rail-q").addEventListener("input", e => {
+      state.railQuery = e.target.value;
+      renderChartView();
+    });
+
+    document.getElementById("multi-strat").addEventListener("change", () => {
+      document.getElementById("multi-basket").innerHTML = "";
+      AN.renderMultiTab(DATA, state, (s, sym) => selectSymbol(s, sym, true));
+    });
+    document.getElementById("multi-basket").addEventListener("change", () => AN.renderMultiTab(DATA, state, (s, sym) => selectSymbol(s, sym, true)));
+    document.getElementById("plan-sel").addEventListener("change", () => AN.renderMultiTab(DATA, state, (s, sym) => selectSymbol(s, sym, true)));
+    document.getElementById("perf-filter").addEventListener("change", () => AN.renderPerfTab(DATA));
+
+    window.addEventListener("resize", () => {
+      OV.renderHero(DATA, POOL, state, selectHero);
+      if (state.tab === "screener") OV.renderOverviewCharts(DATA, state.monthRule);
+      if (state.tab === "chart") window.HKChart.resize();
+      if (state.tab === "multi") AN.renderMultiTab(DATA, state, (s, sym) => selectSymbol(s, sym, true));
+    });
+
+    window.addEventListener("keydown", e => {
+      const tag = (e.target && e.target.tagName) || "";
+      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") {
+        if (e.key === "Escape") { e.target.blur(); }
+        return;
+      }
+      if (e.key === "/") {
+        e.preventDefault();
+        const tgt = state.tab === "chart" ? "rail-q" : "scr-q";
+        if (state.tab !== "screener" && state.tab !== "chart") switchTab("screener");
+        setTimeout(() => { const el = document.getElementById(tgt); if (el) el.focus(); }, 20);
+      } else if (e.key === "1") switchTab("screener");
+      else if (e.key === "2") switchTab("chart");
+      else if (e.key === "3") switchTab("multi");
+      else if (e.key === "4") switchTab("perf");
+      else if (e.key === "Escape") {
+        state.scrQuery = ""; state.scrEdge = "-1"; state.scrTier = "all"; state.scrAfford = false; state.scrDedup = false;
+        document.getElementById("scr-q").value = "";
+        document.getElementById("scr-edge").value = "-1";
+        document.getElementById("scr-tier").value = "all";
+        document.getElementById("scr-afford").classList.remove("active");
+        document.getElementById("scr-dedup").classList.remove("active");
+        OV.renderScreener(DATA, POOL, state, (s, sym) => selectSymbol(s, sym, true));
+      }
+    });
   }
 
   function boot() {
+    POOL = U.buildMergedPool(DATA);
     document.getElementById("ver-badge").textContent = `v${DATA.version || "0.1.0"}`;
-    document.getElementById("subhdr").textContent = `Update: ${DATA.generated_at} | bars_daily max: ${DATA.bars_daily_max || "-"} | 225 emiten likuid BEI | Zero secret static GitHub Pages`;
+    const dt = (DATA.generated_at || "").replace("T", " ").replace("Z", " UTC");
+    document.getElementById("subhdr").textContent = `Update ${dt} | bars_daily ${DATA.bars_daily_max || "-"} | ${POOL.uniqueCount} emiten live (${POOL.all.length} sinyal) | Universe 225 BEI`;
     const rdy = !!((DATA.ledger || {}).summary || {}).ready_for_live;
     document.getElementById("badges").innerHTML = `
-      <span class="badge ok">FCA +-10% Filtered</span>
-      <span class="badge warn" id="chart-engine-badge">TradingView-Style Chart</span>
-      <span class="badge ${rdy ? "ok" : "bad"}">ready_for_live: ${rdy}</span>
+      <span class="badge gain">FCA +/-10% Filtered</span>
+      <span class="badge accent" id="chart-engine-badge">TV Lightweight</span>
+      <span class="badge ${rdy ? "gain" : "loss"}">Live Ready: ${rdy ? "Ya" : "Belum"}</span>
     `;
+    document.getElementById("scr-pool-note").innerHTML = `<b>Catatan cakupan data:</b> Data statis saat ini menggabungkan semua kandidat unik yang tersedia di <code>data.json</code> (<b>${POOL.uniqueCount} emiten unik / ${POOL.all.length} sinyal</b>: BSJP 09: ${POOL.byStrat.bsjp_idx_09.length}, BSJP C2C: ${POOL.byStrat.bsjp_idx_c2c.length}, BPJS 16: ${POOL.byStrat.bpjs_clean_16.length}). Model ONNX BSJP/BPJS belum tersedia di repo ini sehingga skor sisa universe 225 belum bisa dihitung ulang; <code>run_bsjp_bpjs_daily.py</code> sudah diperbarui agar ekspor berikutnya tidak lagi dipotong 10 emiten. Nilai <b>Potensi TP1/TP2</b> &amp; <b>Risiko SL</b> memakai template <b>ATR-14 (ASSUMED)</b> setelah fee BEI 0,40% RT.`;
     bindEvents();
     selectSymbol("bsjp_idx_09", "", false);
-    renderMultiTab(); renderLiveTab(); renderPerfTab();
+    OV.renderHero(DATA, POOL, state, selectHero);
+    OV.renderScreener(DATA, POOL, state, (s, sym) => selectSymbol(s, sym, true));
+    OV.renderOverviewCharts(DATA, state.monthRule);
+    AN.renderPerfTab(DATA);
   }
 
   if (window.__HK_INLINE_DATA__) {

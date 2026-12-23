@@ -3,47 +3,191 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Hajarkanan v0.1.0 - TradingView Entry/SL/TP & BSJP/BPJS Monitor</title>
+  <title>Hajarkanan BEI Desk | Profit, Screener &amp; BSJP/BPJS Monitor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./style.css" />
+  <link rel="stylesheet" href="./layout.css" />
   <script defer src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
-  <div class="wrap">
-    <header class="card hdr">
-      <div class="hdr-left">
-        <h1>Hajarkanan BSJP & BPJS Monitor <span id="ver-badge" class="ver">v0.1.0</span></h1>
-        <div id="subhdr" class="muted">Memuat data.json & candles.json...</div>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">HK</div>
+        <div>
+          <h1 class="brand-title">Hajarkanan BEI Desk <span id="ver-badge" class="brand-ver">v0.1.0</span></h1>
+          <div id="subhdr" class="brand-meta">Memuat data.json dan candles.json...</div>
+        </div>
       </div>
-      <div class="grp">
-        <div id="badges" class="badges"></div>
-        <button id="theme-btn" class="btn" type="button">Tema</button>
+      <div class="topbar-right">
+        <div id="badges" class="grp"></div>
+        <button id="theme-btn" class="btn sm" type="button" aria-label="Ganti tema gelap atau terang">Tema Terang</button>
       </div>
     </header>
 
-    <nav class="tabs">
-      <button class="tab active" data-tab="chart">Chart & Trade Plan (Entry/SL/TP)</button>
-      <button class="tab" data-tab="multi">Simulasi Rp 3jt Multi-Emiten</button>
-      <button class="tab" data-tab="live">Live Picks (225 Emiten)</button>
-      <button class="tab" data-tab="perf">Performa OOF & Ledger</button>
+    <section class="hero-strip" aria-label="Ringkasan Profit Strategi">
+      <div class="hero-main">
+        <div class="hero-top">
+          <div>
+            <div id="hero-eyebrow" class="hero-eyebrow">Simulasi Strict OOS Nov 2026 | Modal Rp 3.000.000</div>
+            <div class="hero-figure-row">
+              <div id="hero-pnl" class="hero-pnl gain">-</div>
+              <div id="hero-ret" class="hero-ret gain">-</div>
+            </div>
+          </div>
+          <div id="hero-series-pills" class="pill-group" role="group" aria-label="Pilih kurva profit hero">
+            <button class="pill active" type="button" data-hero="bsjp_idx_c2c_top1">C2C Top-1</button>
+            <button class="pill" type="button" data-hero="bpjs_clean_16_top3_all">BPJS Top-3</button>
+            <button class="pill" type="button" data-hero="bsjp_idx_09_top3_all">BSJP09 Top-3</button>
+            <button class="pill" type="button" data-hero="split_t2">Split T+2</button>
+          </div>
+        </div>
+        <div id="hero-metrics" class="hero-metrics"></div>
+        <div class="hero-chart-box">
+          <canvas id="hero-equity-canvas" aria-label="Kurva equity harian November 2026"></canvas>
+          <div id="hero-chart-tip" class="chart-tip hidden"></div>
+        </div>
+      </div>
+      <div id="hero-pulse" class="pulse-list" aria-label="Perbandingan cepat 3 strategi"></div>
+    </section>
+
+    <nav class="nav-tabs" role="tablist" aria-label="Menu utama dashboard">
+      <button class="nav-tab active" role="tab" aria-selected="true" data-tab="screener" type="button">
+        Screener &amp; Profit <span id="tab-cnt-screener" class="tab-pill">0</span>
+      </button>
+      <button class="nav-tab" role="tab" aria-selected="false" data-tab="chart" type="button">Chart &amp; Trade Plan</button>
+      <button class="nav-tab" role="tab" aria-selected="false" data-tab="multi" type="button">
+        Simulasi Rp 3jt <span class="tab-pill">10 Mode</span>
+      </button>
+      <button class="nav-tab" role="tab" aria-selected="false" data-tab="perf" type="button">
+        Performa OOF &amp; Ledger <span class="tab-pill">567 Hr</span>
+      </button>
     </nav>
 
-    <section id="tab-chart" class="panel">
-      <div class="chart-layout">
+    <section id="tab-screener" class="stack-14" role="tabpanel">
+      <div class="card">
+        <div class="section-head">
+          <div>
+            <h2 class="section-title">Semua Kandidat Emiten Live</h2>
+            <p id="scr-sub" class="section-sub">Memuat gabungan sinyal picks dan keranjang multi-emiten...</p>
+          </div>
+          <div class="grp">
+            <label class="mute" for="scr-cap" style="font-size:11px;font-weight:600">Modal/Slot (Rp)</label>
+            <input id="scr-cap" type="number" min="100000" step="100000" style="width:128px" />
+            <button id="scr-expand" class="btn sm" type="button" aria-pressed="false">Buka Semua Baris</button>
+            <button id="scr-csv" class="btn sm" type="button">Export CSV</button>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <div id="scr-strat-pills" class="pill-group" role="group" aria-label="Filter strategi"></div>
+          <div class="grp">
+            <input id="scr-q" type="search" placeholder="Cari emiten (cth: BBCA, BREN)..." aria-label="Cari emiten" style="width:205px" />
+            <select id="scr-edge" aria-label="Filter minimum edge">
+              <option value="-1">Semua Edge</option>
+              <option value="0.05">Edge &gt;= +0,05</option>
+              <option value="0.08">Edge &gt;= +0,08</option>
+              <option value="0.10">Edge &gt;= +0,10</option>
+              <option value="0.15">Edge &gt;= +0,15</option>
+              <option value="0.20">Edge &gt;= +0,20</option>
+            </select>
+            <select id="scr-tier" aria-label="Filter status sinyal">
+              <option value="all">Semua Status</option>
+              <option value="actionable">Hanya Actionable</option>
+              <option value="high">Edge Tinggi +</option>
+              <option value="pos">Edge Positif +</option>
+            </select>
+            <button id="scr-afford" class="btn sm" type="button" aria-pressed="false">Muat 1 Lot</button>
+            <button id="scr-dedup" class="btn sm" type="button" aria-pressed="false">Unik/Emiten</button>
+          </div>
+        </div>
+
+        <div id="scr-summary" class="pool-stats"></div>
+
+        <div id="scr-table-wrap" class="tbl-wrap scr-scroll">
+          <table class="scr-tbl" aria-label="Tabel screener emiten BEI">
+            <thead>
+              <tr id="scr-thead-row">
+                <th class="sticky-sym sortable" data-sort="symbol">Emiten</th><th>Status</th><th>Strategi</th>
+                <th class="num sortable" data-sort="entry">Entry</th>
+                <th class="num sortable" data-sort="sl_pct">SL (%)</th>
+                <th class="num sortable" data-sort="tp1_pct">TP1 (%)</th>
+                <th class="num sortable" data-sort="tp2_pct">TP2 (%)</th>
+                <th class="num sortable" data-sort="tp1_pnl">Profit TP1</th>
+                <th class="num sortable" data-sort="sl_pnl">Risiko SL</th>
+                <th class="num sortable" data-sort="rr1">R:R</th>
+                <th class="num sortable" data-sort="lots">Lot</th>
+                <th class="num sortable" data-sort="p_up">P_up / Dn</th>
+                <th class="num sortable sort-active" data-sort="edge">Edge</th>
+              </tr>
+            </thead>
+            <tbody id="scr-tbody" class="mono"></tbody>
+          </table>
+        </div>
+
+        <div class="note-box info" style="margin-top:10px" id="scr-pool-note">
+          <b>Catatan cakupan data:</b> Memuat ringkasan cakupan kandidat dari snapshot <code>data.json</code>.
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="card">
+          <div class="section-head">
+            <div>
+              <h3 class="section-title">Perbandingan Kurva Profit Nov 2026</h3>
+              <p class="section-sub">Strict OOS modal awal Rp 3.000.000 (fee RT 0,40%, rolling)</p>
+            </div>
+            <span class="badge gain no-dot">3 Strategi + Split</span>
+          </div>
+          <div class="perf-canvas-box">
+            <canvas id="ov-equity-canvas" aria-label="Perbandingan kurva equity November 2026"></canvas>
+            <div id="ov-equity-tip" class="chart-tip hidden"></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="section-head">
+            <div>
+              <h3 class="section-title">Profit Bulanan 2026 (Okt / Nov / Des)</h3>
+              <p class="section-sub">Cumulative return net 0,40% berdasarkan aturan evaluasi</p>
+            </div>
+            <select id="ov-month-rule" aria-label="Pilih aturan evaluasi bulanan">
+              <option value="top3_all">Top-3 Semua Hari</option>
+              <option value="top2_all">Top-2 Semua Hari</option>
+              <option value="top3_edge_010">Top-3 edge &gt;= 0,10</option>
+              <option value="top3_edge_020">Top-3 edge &gt;= 0,20</option>
+            </select>
+          </div>
+          <div class="perf-canvas-box">
+            <canvas id="ov-monthly-canvas" aria-label="Grafik batang profit bulanan 2026"></canvas>
+            <div id="ov-monthly-tip" class="chart-tip hidden"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-chart" class="hidden" role="tabpanel">
+      <div class="chart-grid">
         <div class="card">
           <div class="toolbar">
             <div class="grp">
-              <select id="chart-strat">
-                <option value="bsjp_idx_09">BSJP 09 (16:00 -> 09:00 BEI)</option>
-                <option value="bsjp_idx_c2c">BSJP C2C (16:00 -> 16:00 BEI)</option>
-                <option value="bpjs_clean_16">BPJS 16 (10:00 -> 16:00)</option>
+              <select id="chart-strat" aria-label="Strategi chart">
+                <option value="bsjp_idx_09">BSJP 09 (16:00 -&gt; 09:00)</option>
+                <option value="bsjp_idx_c2c">BSJP C2C (16:00 -&gt; 16:00)</option>
+                <option value="bpjs_clean_16">BPJS 16 (10:00 -&gt; 16:00)</option>
               </select>
-              <button class="btn active" type="button" data-tf="1d">1D</button>
-              <button class="btn" type="button" data-tf="1h">1H</button>
+              <div class="pill-group">
+                <button class="pill active" type="button" data-tf="1d">1D</button>
+                <button class="pill" type="button" data-tf="1h">1H</button>
+              </div>
             </div>
             <div class="grp">
-              <button class="btn active" type="button" data-mode="auto">Chart Lokal</button>
-              <button class="btn" type="button" data-mode="tv_embed">TradingView Live</button>
-              <a id="tv-ext-link" class="btn" target="_blank" rel="noopener noreferrer" href="https://www.tradingview.com/">Buka di TV</a>
+              <div class="pill-group">
+                <button class="pill active" type="button" data-mode="auto">Chart Lokal</button>
+                <button class="pill" type="button" data-mode="tv_embed">TradingView Live</button>
+              </div>
+              <a id="tv-ext-link" class="btn sm" target="_blank" rel="noopener noreferrer" href="https://www.tradingview.com/">Buka TV</a>
             </div>
           </div>
           <div id="sym-banner" class="sym-banner"></div>
@@ -56,55 +200,43 @@
           <div id="legend-row" class="legend-row"></div>
         </div>
 
-        <aside style="display:flex;flex-direction:column;gap:12px">
+        <aside class="plan-stack">
           <div class="card">
-            <div style="display:flex;justify-content:space-between;align-items:center">
-              <b style="font-size:13.5px">Trade Plan (BEI Tick)</b>
-              <button id="reset-atr" class="btn" type="button" style="padding:3px 7px;font-size:11px">Reset ATR-14</button>
+            <div class="section-head" style="margin-bottom:6px">
+              <h3 class="section-title" style="font-size:14px">Kalkulator Trade Plan (BEI)</h3>
+              <div class="grp">
+                <button id="copy-plan" class="btn sm" type="button">Salin Plan</button>
+                <button id="reset-atr" class="btn sm" type="button">Reset ATR</button>
+              </div>
+            </div>
+            <div class="preset-row" aria-label="Preset modal cepat">
+              <button class="btn sm" type="button" data-cap="1000000">1 jt</button>
+              <button class="btn sm" type="button" data-cap="3000000">3 jt</button>
+              <button class="btn sm" type="button" data-cap="5000000">5 jt</button>
+              <button class="btn sm" type="button" data-cap="10000000">10 jt</button>
+              <button class="btn sm" type="button" data-cap="25000000">25 jt</button>
             </div>
             <div class="plan-grid">
-              <div class="field" style="grid-column:1 / -1">
-                <label for="inp-cap">Modal Slot (Rp)</label>
-                <input id="inp-cap" type="number" step="100000" min="10000" />
-              </div>
-              <div class="field">
-                <label for="inp-entry">Entry At (Rp)</label>
-                <input id="inp-entry" type="number" step="1" min="1" />
-              </div>
-              <div class="field">
-                <label for="inp-sl">Stop Loss (Rp)</label>
-                <input id="inp-sl" type="number" step="1" min="1" />
-              </div>
-              <div class="field">
-                <label for="inp-tp1">Target TP1 (Rp)</label>
-                <input id="inp-tp1" type="number" step="1" min="1" />
-              </div>
-              <div class="field">
-                <label for="inp-tp2">Target TP2 (Rp)</label>
-                <input id="inp-tp2" type="number" step="1" min="1" />
-              </div>
-              <div class="field">
-                <label for="inp-bfee">Fee Beli (%)</label>
-                <input id="inp-bfee" type="number" step="0.01" min="0" />
-              </div>
-              <div class="field">
-                <label for="inp-sfee">Fee Jual (%)</label>
-                <input id="inp-sfee" type="number" step="0.01" min="0" />
-              </div>
+              <div class="field full"><label for="inp-cap">Modal Slot (Rp)</label><input id="inp-cap" type="number" step="100000" min="10000" /></div>
+              <div class="field"><label for="inp-entry">Entry At (Rp)</label><input id="inp-entry" type="number" step="1" min="1" /></div>
+              <div class="field"><label for="inp-sl">Stop Loss (Rp)</label><input id="inp-sl" type="number" step="1" min="1" /></div>
+              <div class="field"><label for="inp-tp1">Target TP1 (Rp)</label><input id="inp-tp1" type="number" step="1" min="1" /></div>
+              <div class="field"><label for="inp-tp2">Target TP2 (Rp)</label><input id="inp-tp2" type="number" step="1" min="1" /></div>
+              <div class="field"><label for="inp-bfee">Fee Beli (%)</label><input id="inp-bfee" type="number" step="0.01" min="0" /></div>
+              <div class="field"><label for="inp-sfee">Fee Jual (%)</label><input id="inp-sfee" type="number" step="0.01" min="0" /></div>
             </div>
+            <div id="rr-meter" class="rr-meter"></div>
             <div id="calc-summary" class="kv-list"></div>
-            <div class="note-box">
-              Level SL/TP default memakai template risiko <b>ATR-14</b> dari bar OHLCV (<b>ASSUMED</b>), bukan prediksi harga eksak model. Sesuaikan angka di atas untuk memindahkan garis langsung di chart.
-            </div>
           </div>
 
           <div class="card">
-            <b style="font-size:13px">Top 10 Picks (Klik -> Chart)</b>
-            <div class="tbl-wrap" style="margin-top:6px">
+            <div class="section-head" style="margin-bottom:8px">
+              <h3 class="section-title" style="font-size:13.5px" id="rail-title">Semua Picks Strategi</h3>
+              <input id="rail-q" type="search" placeholder="Filter..." aria-label="Filter emiten di panel samping" style="width:104px;padding:4px 8px" />
+            </div>
+            <div class="tbl-wrap rail-scroll">
               <table>
-                <thead>
-                  <tr><th>Emiten</th><th class="num">Entry</th><th class="num">SL</th><th class="num">TP1</th><th class="num">Edge</th></tr>
-                </thead>
+                <thead><tr><th>Emiten</th><th class="num">Entry</th><th class="num">TP1 %</th><th class="num">R:R</th><th class="num">Edge</th></tr></thead>
                 <tbody id="rail-tbody" class="mono"></tbody>
               </table>
             </div>
@@ -113,114 +245,128 @@
       </div>
     </section>
 
-    <section id="tab-multi" class="panel hidden">
+    <section id="tab-multi" class="stack-14 hidden" role="tabpanel">
       <div class="card">
-        <div class="toolbar">
-          <b style="font-size:14px">Simulasi Multi-Emiten Rp 3jt/Hari - Strict OOS Nov 2026 (225 Emiten)</b>
-          <select id="multi-strat">
-            <option value="bsjp_idx_09">BSJP 09 (16:00 -> 09:00 BEI)</option>
-            <option value="bsjp_idx_c2c">BSJP C2C (16:00 -> 16:00 BEI)</option>
-            <option value="bpjs_clean_16">BPJS 16 (10:00 -> 16:00)</option>
+        <div class="section-head">
+          <div>
+            <h2 class="section-title">Simulasi Profit Multi-Emiten Rp 3.000.000/Hari</h2>
+            <p class="section-sub">Strict OOS Nov 2026 (train &lt;= 2026-10-28, FCA dikecualikan) | Net fee 0,40% vs stress 0,60%</p>
+          </div>
+          <select id="multi-strat" aria-label="Pilih strategi simulasi">
+            <option value="bsjp_idx_09">BSJP 09 (16:00 -&gt; 09:00)</option>
+            <option value="bsjp_idx_c2c">BSJP C2C (16:00 -&gt; 16:00)</option>
+            <option value="bpjs_clean_16">BPJS 16 (10:00 -&gt; 16:00)</option>
           </select>
+        </div>
+        <div id="multi-kpis" class="pool-stats"></div>
+        <div class="perf-canvas-box" style="margin-bottom:14px">
+          <canvas id="multi-mode-canvas" aria-label="Grafik return dan drawdown per mode k emiten"></canvas>
+          <div id="multi-mode-tip" class="chart-tip hidden"></div>
         </div>
         <div class="tbl-wrap">
           <table>
-            <thead>
-              <tr><th>Mode</th><th class="num">Emiten/Hr</th><th class="num">Unik</th><th class="num">Trade</th><th class="num">Win%</th><th class="num">Max DD</th><th class="num">Equity 0.40%</th><th class="num">Ret 0.60%</th></tr>
-            </thead>
+            <thead><tr><th>Mode</th><th class="num">Emiten/Hr</th><th class="num">Unik</th><th class="num">Trade</th><th class="num">Win%</th><th class="num">Max DD</th><th class="num">Profit 0,40%</th><th class="num">Equity 0,40%</th><th class="num">Flat PnL</th><th class="num">Ret 0,60%</th></tr></thead>
             <tbody id="multi-tbody" class="mono"></tbody>
           </table>
         </div>
-        <div id="t2-note" class="note-box"></div>
+        <div id="t2-note" class="note-box" style="margin-top:10px"></div>
       </div>
 
-      <div class="card" style="margin-top:12px">
-        <div class="toolbar">
-          <b style="font-size:14px">Keranjang Live 2026-12-21 (Modal Rp 3jt, 1 Lot = 100 lbr)</b>
-          <div class="grp">
-            <select id="multi-basket"></select>
-            <span id="basket-meta" class="muted mono"></span>
+      <div class="card">
+        <div class="section-head">
+          <div>
+            <h3 class="section-title">Keranjang Live 2026-12-21 &amp; Potensi Profit/Risiko</h3>
+            <p id="basket-meta" class="section-sub mono"></p>
           </div>
+          <select id="multi-basket" aria-label="Pilih ukuran keranjang"></select>
         </div>
+        <div id="basket-kpis" class="pool-stats"></div>
         <div class="tbl-wrap">
           <table>
-            <thead>
-              <tr><th>Emiten</th><th class="num">Lot</th><th class="num">Entry At</th><th class="num">SL</th><th class="num">TP1</th><th class="num">TP2</th><th class="num">Biaya</th><th class="num">Edge</th></tr>
-            </thead>
+            <thead><tr><th class="sticky-sym">Emiten</th><th class="num">Lot</th><th class="num">Modal</th><th class="num">Entry</th><th class="num">SL</th><th class="num">TP1</th><th class="num">TP2</th><th class="num">Potensi TP1</th><th class="num">Risiko SL</th><th class="num">Edge</th></tr></thead>
             <tbody id="basket-tbody" class="mono"></tbody>
           </table>
         </div>
       </div>
 
-      <div class="card" style="margin-top:12px">
-        <div class="toolbar">
-          <b style="font-size:14px">Log Harian November 2026 (Plan Terfokus)</b>
-          <select id="plan-sel"></select>
+      <div class="card">
+        <div class="section-head">
+          <div>
+            <h3 class="section-title">Log Profit Harian Nov 2026 (Plan Terfokus)</h3>
+            <p id="plan-summary" class="section-sub mono"></p>
+          </div>
+          <select id="plan-sel" aria-label="Pilih plan harian"></select>
         </div>
-        <div id="plan-summary" class="muted mono" style="margin-bottom:6px"></div>
         <div class="tbl-wrap">
           <table>
-            <thead>
-              <tr><th>Tanggal</th><th>Order</th><th class="num">Terpakai</th><th class="num">P&L (Rp)</th><th class="num">Equity</th></tr>
-            </thead>
+            <thead><tr><th>Tanggal</th><th>Order (Lot @ Harga)</th><th class="num">Terpakai</th><th class="num">P&amp;L Harian</th><th class="num">Equity Akhir</th></tr></thead>
             <tbody id="plan-tbody" class="mono"></tbody>
           </table>
         </div>
       </div>
     </section>
 
-    <section id="tab-live" class="panel hidden">
+    <section id="tab-perf" class="stack-14 hidden" role="tabpanel">
       <div class="card">
-        <div class="toolbar">
-          <div class="grp">
-            <select id="live-st">
-              <option value="bsjp_idx_09">BSJP 09 (16:00 -> 09:00 BEI)</option>
-              <option value="bsjp_idx_c2c">BSJP C2C (16:00 -> 16:00 BEI)</option>
-              <option value="bpjs_clean_16">BPJS 16 (10:00 -> 16:00)</option>
-            </select>
-            <input id="live-q" type="text" placeholder="Cari emiten..." />
+        <div class="section-head">
+          <div>
+            <h2 class="section-title">Ringkasan Profit OOF Papan Reguler (567-568 Hari Bursa)</h2>
+            <p class="section-sub">Seluruh aturan evaluasi harian tanpa bias FCA | Bandingkan net fee 0,40% vs stress 0,60%</p>
           </div>
-          <span id="live-meta" class="muted"></span>
+          <select id="perf-filter" aria-label="Filter strategi OOF">
+            <option value="all">Semua 3 Strategi</option>
+            <option value="bsjp_idx_09">BSJP 09</option>
+            <option value="bsjp_idx_c2c">BSJP C2C</option>
+            <option value="bpjs_clean_16">BPJS 16</option>
+          </select>
         </div>
+        <div id="perf-baseline" class="pool-stats"></div>
         <div class="tbl-wrap">
           <table>
-            <thead>
-              <tr><th>#</th><th>Emiten</th><th class="num">Entry At</th><th class="num">SL</th><th class="num">TP1</th><th class="num">TP2</th><th class="num">R:R TP1</th><th class="num">P_up</th><th class="num">P_dn</th><th class="num">Edge</th></tr>
-            </thead>
-            <tbody id="live-tbody" class="mono"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <section id="tab-perf" class="panel hidden">
-      <div class="card">
-        <b style="font-size:14px">Ringkasan OOF Papan Reguler (567-568 Hari Bursa, Tanpa Bias FCA)</b>
-        <div class="tbl-wrap" style="margin-top:8px">
-          <table>
-            <thead>
-              <tr><th>Strategi</th><th>Rule</th><th class="num">Tr/bln</th><th class="num">AUC Up/Dn</th><th class="num">EV 0.40%</th><th class="num">PF 0.40%</th><th class="num">EV 0.60%</th><th class="num">Nov 2026</th></tr>
-            </thead>
+            <thead><tr><th>Strategi</th><th>Aturan</th><th class="num">Trade</th><th class="num">Tr/Bln</th><th class="num">WR 0,40%</th><th class="num">EV 0,40%</th><th class="num">PF 0,40%</th><th class="num">Cum 0,40%</th><th class="num">EV 0,60%</th><th class="num">Cum 0,60%</th><th class="num">Nov 2026</th></tr></thead>
             <tbody id="perf-tbody" class="mono"></tbody>
           </table>
         </div>
       </div>
-      <div class="card" style="margin-top:12px">
-        <b style="font-size:14px">Shadow Ledger Harian (bsjp_bpjs_ledger.json)</b>
-        <div id="led-summary" class="muted mono" style="margin:6px 0"></div>
-        <div class="tbl-wrap">
-          <table>
-            <thead>
-              <tr><th>Strategi</th><th>Tanggal</th><th>Emiten</th><th class="num">Harga</th><th class="num">Edge</th><th>Status</th><th class="num">Net Ret</th></tr>
-            </thead>
-            <tbody id="led-tbody" class="mono"></tbody>
-          </table>
+
+      <div class="two-col">
+        <div class="card">
+          <div class="section-head">
+            <div><h3 class="section-title">Evaluasi Bulanan 2026</h3><p class="section-sub">Okt, Nov, Des 2026 (net fee 0,40%)</p></div>
+          </div>
+          <div class="tbl-wrap monthly-scroll">
+            <table>
+              <thead><tr><th>Strategi</th><th>Bulan</th><th>Aturan</th><th class="num">Tr</th><th class="num">WR</th><th class="num">EV</th><th class="num">Cum Ret</th></tr></thead>
+              <tbody id="monthly-tbody" class="mono"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card">
+          <div class="section-head">
+            <div><h3 class="section-title">Shadow Ledger &amp; Kesiapan Live</h3><p id="led-summary" class="section-sub mono"></p></div>
+            <span id="led-ready-badge" class="badge loss">Belum Siap</span>
+          </div>
+          <div id="led-checks" class="check-grid"></div>
+          <div class="tbl-wrap" style="margin-top:12px">
+            <table>
+              <thead><tr><th>Strategi</th><th>Tanggal</th><th>Emiten</th><th class="num">Harga</th><th class="num">Edge</th><th>Status</th><th class="num">Net Ret</th></tr></thead>
+              <tbody id="led-tbody" class="mono"></tbody>
+            </table>
+          </div>
         </div>
       </div>
     </section>
+
+    <footer class="footer-note">
+      Hajarkanan static dashboard (zero secret). Pintasan: 1-4 pindah tab | / fokus pencarian | Esc bersihkan filter. Backtest dan simulasi bukan jaminan performa masa depan.
+    </footer>
   </div>
 
+  <script src="./utils.js"></script>
   <script src="./chart.js"></script>
+  <script src="./charts_perf.js"></script>
+  <script src="./views_overview.js"></script>
+  <script src="./views_analysis.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>

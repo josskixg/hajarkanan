@@ -29,8 +29,12 @@ def _score_strategy(
     models_dir: Path,
     by_strat_role: dict[tuple[str, str], list[dict[str, Any]]],
     atr_map: dict[str, dict[str, float]] | None = None,
+    max_picks: int = 0,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str, int]:
-    """Score latest date via ONNX ensemble and return (top10_picks, actionable_picks, date, fca_blocked_n)."""
+    """Score latest date via ONNX ensemble and return (ranked_picks, actionable_picks, date, fca_blocked_n).
+
+    max_picks=0 exports all eligible non-FCA candidates (no artificial top-10 cap).
+    """
     lat_day = str(panel["date"].max())
     lat = panel[panel["date"] == lat_day].copy().reset_index(drop=True)
     up_models = by_strat_role.get((strat, "up"), [])
@@ -71,10 +75,11 @@ def _score_strategy(
             "trade_plan": tplan,
         }
 
-    top10 = [_to_rec(r) for _, r in clean.head(10).iterrows()]
+    ranked_df = clean.head(int(max_picks)) if max_picks and max_picks > 0 else clean
+    ranked = [_to_rec(r) for _, r in ranked_df.iterrows()]
     act_df = clean[clean["edge"] >= float(rule["min_edge"])].head(int(rule["top_k"]))
     actionable = [_to_rec(r) for _, r in act_df.iterrows()]
-    return top10, actionable, lat_day, fca_blocked
+    return ranked, actionable, lat_day, fca_blocked
 
 
 def _append_bsjp_bpjs_ledger(ledger_path: Path, strat: str, picks: list[dict[str, Any]], fee_rt: float) -> int:
@@ -122,6 +127,7 @@ def main() -> int:
     ap.add_argument("--fee-rt", type=float, default=0.004)
     ap.add_argument("--ledger-path", default="")
     ap.add_argument("--latest-path", default="")
+    ap.add_argument("--max-picks", type=int, default=0, help="0 = export all eligible candidates (default), >0 = cap per strategy")
     args = ap.parse_args()
 
     data_dir = Path(args.data_dir)
@@ -152,11 +158,11 @@ def main() -> int:
     picks_out: dict[str, list[dict[str, Any]]] = {}
     meta_out: dict[str, Any] = {}
     for strat, panel in [("bsjp_idx_09", bsjp_df), ("bsjp_idx_c2c", bsjp_df), ("bpjs_clean_16", bpjs_df)]:
-        top10, act, lday, fca_n = _score_strategy(strat, panel, models_dir, by_sr, atr_map=atr_map)
+        ranked, act, lday, fca_n = _score_strategy(strat, panel, models_dir, by_sr, atr_map=atr_map, max_picks=args.max_picks)
         added = _append_bsjp_bpjs_ledger(ledger_path, strat, act, args.fee_rt)
-        picks_out[strat] = top10
-        meta_out[strat] = {"live_date": lday, "fca_blocked": fca_n, "actionable": len(act), "recorded_new": added}
-        print(f"[{strat:13s}] date={lday} fca_blocked={fca_n:2d} actionable={len(act)} recorded_new={added} top3={[(x['symbol'], x['edge']) for x in top10[:3]]}")
+        picks_out[strat] = ranked
+        meta_out[strat] = {"live_date": lday, "fca_blocked": fca_n, "candidates": len(ranked), "actionable": len(act), "recorded_new": added}
+        print(f"[{strat:13s}] date={lday} fca_blocked={fca_n:2d} candidates={len(ranked):3d} actionable={len(act)} recorded_new={added} top3={[(x['symbol'], x['edge']) for x in ranked[:3]]}")
 
     now = datetime.now(tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     latest_path.write_text(

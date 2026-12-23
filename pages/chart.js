@@ -6,18 +6,29 @@
   let lwVol = null;
   let lwLines = [];
   let lwLastTf = null;
+  let lwMeta = { bars: [], sym: "", tf: "1d" };
   let canvasState = null;
 
   function palette() {
     const light = document.documentElement.getAttribute("data-theme") === "light";
     return light
-      ? { bg: "#ffffff", grid: "#e2e8f0", text: "#475569", up: "#059669", dn: "#dc2626", entry: "#2563eb", tp1: "#059669", tp2: "#16a34a", sl: "#dc2626", bep: "#d97706", cross: "#64748b", tpFill: "rgba(5,150,105,0.10)", slFill: "rgba(220,38,38,0.10)" }
-      : { bg: "#131722", grid: "#1e222d", text: "#9ca3af", up: "#089981", dn: "#f23645", entry: "#2962ff", tp1: "#089981", tp2: "#22c55e", sl: "#f23645", bep: "#f59e0b", cross: "#64748b", tpFill: "rgba(8,153,129,0.11)", slFill: "rgba(242,54,69,0.12)" };
+      ? {
+          bg: "#ffffff", grid: "#e2e8f0", text: "#465a73",
+          up: "#059669", dn: "#e11d48", entry: "#2563eb",
+          tp1: "#059669", tp2: "#10b981", sl: "#e11d48", bep: "#d97706",
+          cross: "#647891", tpFill: "rgba(5,150,105,0.09)", slFill: "rgba(225,29,72,0.09)",
+          volUp: "rgba(5,150,105,0.32)", volDn: "rgba(225,29,72,0.32)",
+        }
+      : {
+          bg: "#141d2b", grid: "#213046", text: "#8fa3ba",
+          up: "#10b981", dn: "#f43f5e", entry: "#3b82f6",
+          tp1: "#10b981", tp2: "#34d399", sl: "#f43f5e", bep: "#f59e0b",
+          cross: "#7488a1", tpFill: "rgba(16,185,129,0.11)", slFill: "rgba(244,63,94,0.11)",
+          volUp: "rgba(16,185,129,0.34)", volDn: "rgba(244,63,94,0.34)",
+        };
   }
 
-  function fmtPx(v) {
-    return Number.isFinite(v) ? Math.round(v).toLocaleString("id-ID") : "-";
-  }
+  const fmtPx = v => Number.isFinite(v) ? Math.round(v).toLocaleString("id-ID") : "-";
 
   function fmtLabel(t) {
     if (typeof t === "string") return t.slice(5);
@@ -31,11 +42,11 @@
   function buildPriceSpecs(lv, c) {
     if (!lv) return [];
     const specs = [];
-    if (Number.isFinite(lv.tp2)) specs.push({ key: "TP2", price: lv.tp2, color: c.tp2, style: 0, width: 1, title: `TP2 ${fmtPx(lv.tp2)}` });
-    if (Number.isFinite(lv.tp1)) specs.push({ key: "TP1", price: lv.tp1, color: c.tp1, style: 2, width: 2, title: `TP1 ${fmtPx(lv.tp1)}` });
-    if (Number.isFinite(lv.bep)) specs.push({ key: "BEP", price: lv.bep, color: c.bep, style: 3, width: 1, title: `BEP ${fmtPx(lv.bep)}` });
-    if (Number.isFinite(lv.entry)) specs.push({ key: "ENTRY", price: lv.entry, color: c.entry, style: 0, width: 2, title: `ENTRY ${fmtPx(lv.entry)}` });
-    if (Number.isFinite(lv.sl)) specs.push({ key: "SL", price: lv.sl, color: c.sl, style: 2, width: 2, title: `SL ${fmtPx(lv.sl)}` });
+    if (Number.isFinite(lv.tp2)) specs.push({ key: "TP2", price: lv.tp2, color: c.tp2, style: 0, width: 1 });
+    if (Number.isFinite(lv.tp1)) specs.push({ key: "TP1", price: lv.tp1, color: c.tp1, style: 2, width: 2 });
+    if (Number.isFinite(lv.bep)) specs.push({ key: "BEP", price: lv.bep, color: c.bep, style: 3, width: 1 });
+    if (Number.isFinite(lv.entry)) specs.push({ key: "ENTRY", price: lv.entry, color: c.entry, style: 0, width: 2 });
+    if (Number.isFinite(lv.sl)) specs.push({ key: "SL", price: lv.sl, color: c.sl, style: 2, width: 2 });
     return specs;
   }
 
@@ -54,26 +65,24 @@
     const hud = document.getElementById("ohlc-hud");
     if (!hud || !bar) return;
     const chg = bar.o > 0 ? ((bar.c - bar.o) / bar.o) * 100 : 0;
-    const cls = bar.c >= bar.o ? "ok" : "bad";
+    const cls = bar.c >= bar.o ? "gain" : "loss";
     const tStr = typeof bar.t === "string" ? bar.t : fmtLabel(bar.t) + " WIB";
-    hud.innerHTML = `<span class="mono"><b>${sym}</b> [${tf.toUpperCase()}] ${tStr} | O:${fmtPx(bar.o)} H:${fmtPx(bar.h)} L:${fmtPx(bar.l)} <span class="${cls}">C:${fmtPx(bar.c)} (${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%)</span> | Vol:${Math.round(bar.v || 0).toLocaleString("id-ID")}</span>`;
+    const srcTag = bar.src === "agg_1h" ? " [agg 1H]" : "";
+    hud.innerHTML = `<span class="mono"><b>${sym}</b> ${tf.toUpperCase()} | ${tStr}${srcTag} | O:${fmtPx(bar.o)} H:${fmtPx(bar.h)} L:${fmtPx(bar.l)} <span class="${cls}">C:${fmtPx(bar.c)} (${chg >= 0 ? "+" : ""}${chg.toFixed(2).replace(".", ",")}%)</span> | Vol:${Math.round(bar.v || 0).toLocaleString("id-ID")}</span>`;
   }
 
   function renderLightweight(mount, bars, lv, sym, tf) {
     const c = palette();
     const w = mount.clientWidth || 640;
-    const h = mount.clientHeight || 420;
-    if (lwChart && lwLastTf !== tf) {
-      destroyLW();
-    }
+    const h = mount.clientHeight || 450;
+    if (lwChart && lwLastTf !== tf) destroyLW();
     if (!lwChart) {
-      destroyLW();
       mount.innerHTML = "";
       lwLastTf = tf;
       lwChart = window.LightweightCharts.createChart(mount, {
         width: w,
         height: h,
-        layout: { background: { color: c.bg }, textColor: c.text },
+        layout: { background: { color: c.bg }, textColor: c.text, fontFamily: "JetBrains Mono, monospace" },
         grid: { vertLines: { color: c.grid }, horzLines: { color: c.grid } },
         crosshair: { mode: 1 },
         rightPriceScale: { borderColor: c.grid },
@@ -83,16 +92,18 @@
       lwCandle = lwChart.addCandlestickSeries({
         upColor: c.up, downColor: c.dn, borderVisible: false, wickUpColor: c.up, wickDownColor: c.dn,
       });
-      lwVol = lwChart.addHistogramSeries({
-        priceFormat: { type: "volume" }, priceScaleId: "",
-      });
+      lwVol = lwChart.addHistogramSeries({ priceFormat: { type: "volume" }, priceScaleId: "" });
       lwVol.priceScale().applyOptions({ scaleMargins: { top: 0.78, bottom: 0 } });
       lwChart.subscribeCrosshairMove(param => {
         if (!param || !param.seriesData) return;
         const d = param.seriesData.get(lwCandle);
         if (d) {
-          const match = bars.find(b => b.t === param.time);
-          updateHUD({ t: param.time, o: d.open, h: d.high, l: d.low, c: d.close, v: match ? match.v : 0 }, sym, tf);
+          const match = lwMeta.bars.find(b => b.t === param.time);
+          updateHUD(
+            { t: param.time, o: d.open, h: d.high, l: d.low, c: d.close, v: match ? match.v : 0, src: match ? match.src : undefined },
+            lwMeta.sym,
+            lwMeta.tf
+          );
         }
       });
     } else {
@@ -105,8 +116,9 @@
       });
     }
 
+    lwMeta = { bars, sym, tf };
     lwCandle.setData(bars.map(b => ({ time: b.t, open: b.o, high: b.h, low: b.l, close: b.c })));
-    lwVol.setData(bars.map(b => ({ time: b.t, value: b.v || 0, color: b.c >= b.o ? "rgba(8,153,129,0.35)" : "rgba(242,54,69,0.35)" })));
+    lwVol.setData(bars.map(b => ({ time: b.t, value: b.v || 0, color: b.c >= b.o ? c.volUp : c.volDn })));
     for (const ln of lwLines) {
       try { lwCandle.removePriceLine(ln); } catch (_err) { /* ignore */ }
     }
@@ -123,7 +135,7 @@
     const c = palette();
     const rect = canvas.getBoundingClientRect();
     const w = Math.max(300, Math.floor(rect.width || 640));
-    const h = Math.max(260, Math.floor(rect.height || 420));
+    const h = Math.max(260, Math.floor(rect.height || 450));
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
       canvas.width = w * dpr;
@@ -136,12 +148,12 @@
 
     if (!bars.length) {
       ctx.fillStyle = c.text;
-      ctx.font = "12px sans-serif";
+      ctx.font = "12px Plus Jakarta Sans, sans-serif";
       ctx.fillText("Data OHLCV tidak tersedia untuk " + sym, 20, h / 2);
       return;
     }
 
-    const padL = 8, padR = 78, padT = 18, padB = 26;
+    const padL = 8, padR = 82, padT = 18, padB = 26;
     const plotW = w - padL - padR;
     const innerH = h - padT - padB;
     const priceH = Math.floor(innerH * 0.77);
@@ -163,14 +175,13 @@
       }
     }
     const span = Math.max(1, maxP - minP);
-    minP = Math.max(0, minP - span * 0.06);
-    maxP = maxP + span * 0.06;
+    minP = Math.max(0, minP - span * 0.07);
+    maxP = maxP + span * 0.07;
     const yP = p => padT + ((maxP - p) / (maxP - minP)) * priceH;
     const step = plotW / bars.length;
     const bw = Math.max(1.8, Math.min(10, step * 0.66));
 
-    // Horizontal grid
-    ctx.font = "10.5px ui-monospace, Menlo, monospace";
+    ctx.font = "10px JetBrains Mono, monospace";
     ctx.strokeStyle = c.grid;
     ctx.lineWidth = 1;
     for (let i = 0; i <= 5; i++) {
@@ -184,7 +195,6 @@
       ctx.fillText(fmtPx(val), padL + plotW + 6, y + 3.5);
     }
 
-    // Shaded Reward & Risk zones (TradingView Long Position style)
     if (lv && Number.isFinite(lv.entry)) {
       const ye = yP(lv.entry);
       const topTarget = Number.isFinite(lv.tp2) ? lv.tp2 : lv.tp1;
@@ -200,13 +210,12 @@
       }
     }
 
-    // Volume bars & candles
     for (let i = 0; i < bars.length; i++) {
       const b = bars[i];
       const cx = padL + i * step + step / 2;
       const up = b.c >= b.o;
       const vh = Math.max(1, ((b.v || 0) / maxV) * volH);
-      ctx.fillStyle = up ? "rgba(8,153,129,0.30)" : "rgba(242,54,69,0.30)";
+      ctx.fillStyle = up ? c.volUp : c.volDn;
       ctx.fillRect(cx - bw / 2, volTop + volH - vh, bw, vh);
 
       const col = up ? c.up : c.dn;
@@ -221,9 +230,7 @@
       ctx.fillRect(cx - bw / 2, Math.min(yo, yc), bw, Math.max(1.2, Math.abs(yc - yo)));
     }
 
-    // Price lines & right axis pill labels
-    const specs = buildPriceSpecs(lv, c);
-    for (const s of specs) {
+    for (const s of buildPriceSpecs(lv, c)) {
       const y = Math.round(yP(s.price)) + 0.5;
       ctx.save();
       ctx.strokeStyle = s.color;
@@ -239,13 +246,12 @@
       ctx.fillStyle = s.color;
       ctx.fillRect(padL + plotW + 2, y - 8, padR - 4, 16);
       ctx.fillStyle = "#ffffff";
-      ctx.font = "bold 9.5px ui-monospace, Menlo, monospace";
+      ctx.font = "700 9.5px JetBrains Mono, monospace";
       ctx.fillText(`${s.key} ${fmtPx(s.price)}`, padL + plotW + 5, y + 3);
     }
 
-    // X-axis labels
     ctx.fillStyle = c.text;
-    ctx.font = "10px ui-monospace, Menlo, monospace";
+    ctx.font = "10px JetBrains Mono, monospace";
     const ticks = 5;
     for (let i = 0; i < ticks; i++) {
       const idx = Math.round((i * (bars.length - 1)) / Math.max(1, ticks - 1));
@@ -255,7 +261,6 @@
     }
     ctx.textAlign = "left";
 
-    // Crosshair
     if (hoverIdx !== null && bars[hoverIdx]) {
       const b = bars[hoverIdx];
       const cx = Math.round(padL + hoverIdx * step + step / 2) + 0.5;
@@ -280,7 +285,7 @@
     canvas.addEventListener("pointermove", e => {
       if (!canvasState || !canvasState.bars.length) return;
       const rect = canvas.getBoundingClientRect();
-      const plotW = Math.max(100, rect.width - 86);
+      const plotW = Math.max(100, rect.width - 90);
       const rel = e.clientX - rect.left - 8;
       if (rel < 0 || rel > plotW) { drawCanvas(canvas, null); return; }
       const idx = Math.max(0, Math.min(canvasState.bars.length - 1, Math.floor((rel / plotW) * canvasState.bars.length)));
@@ -316,7 +321,7 @@
         canvas.classList.add("hidden");
         mount.classList.remove("hidden");
         renderLightweight(mount, bars, levels, symbol, tf);
-        if (engineBadge) engineBadge.textContent = "TV Lightweight Charts";
+        if (engineBadge) engineBadge.textContent = "TV Lightweight";
       } else {
         destroyLW();
         mount.classList.add("hidden");
@@ -324,7 +329,7 @@
         canvasState = { bars, lv: levels, sym: symbol, tf };
         bindCanvasHover(canvas);
         drawCanvas(canvas, null);
-        if (engineBadge) engineBadge.textContent = "Canvas TradingView-Style";
+        if (engineBadge) engineBadge.textContent = "Canvas OHLCV";
       }
     },
     resize() {
@@ -336,5 +341,4 @@
       if (c && !c.classList.contains("hidden")) drawCanvas(c, null);
     },
   };
-  window.addEventListener("resize", () => window.HKChart.resize());
 })();

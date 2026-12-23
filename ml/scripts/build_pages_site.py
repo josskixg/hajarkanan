@@ -210,6 +210,7 @@ def build_pages_data(export_dir: Path, pages_dir: Path, cur_dir: Path | None = N
                 "rolling_04": gv["rolling_04"],
                 "rolling_06": gv["rolling_06"],
                 "flat_04_pnl": gv["flat_04_pnl"],
+                **({"daily_log_04": gv["daily_log_04"]} if gv.get("daily_log_04") else {}),
             }
             for gk, gv in grid.items()
         }
